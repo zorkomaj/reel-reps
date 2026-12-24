@@ -1,0 +1,109 @@
+package com.example.reel_reps.ui.pixel
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+private class Overlays {
+    val open = mutableStateListOf<@Composable () -> Unit>()
+}
+
+private val LocalOverlays = staticCompositionLocalOf<Overlays> { error("No PixelOverlayHost") }
+
+/**
+ * Wraps the whole app, inside [PixelGridProvider]. Dialogs opened anywhere in [content] are drawn
+ * here, over everything else, so that they cover the bottom bar and both system bar areas as well.
+ */
+@Composable
+fun PixelOverlayHost(content: @Composable () -> Unit) {
+    val overlays = remember { Overlays() }
+    // A screen reader must not wander behind an open dialog.
+    val behind = if (overlays.open.isEmpty()) Modifier else Modifier.clearAndSetSemantics {}
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalOverlays provides overlays) {
+            Box(Modifier.fillMaxSize().then(behind)) { content() }
+        }
+        overlays.open.forEach { overlay -> key(overlay) { overlay() } }
+    }
+}
+
+/**
+ * A question with two answers, over the whole window. System back means [onDismiss]; touches
+ * outside the plate do nothing. It stays open until the caller stops composing it.
+ */
+@Composable
+fun PixelDialog(
+    title: String,
+    message: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    dismissText: String,
+    onDismiss: () -> Unit,
+) {
+    val overlays = LocalOverlays.current
+    val plate = rememberUpdatedState<@Composable () -> Unit> {
+        DialogPlate(title, message, confirmText, onConfirm, dismissText, onDismiss)
+    }
+    DisposableEffect(overlays) {
+        val overlay: @Composable () -> Unit = { plate.value() }
+        overlays.open.add(overlay)
+        onDispose { overlays.open.remove(overlay) }
+    }
+}
+
+@Composable
+private fun DialogPlate(
+    title: String,
+    message: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    dismissText: String,
+    onDismiss: () -> Unit,
+) {
+    BackHandler(onBack = onDismiss)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pixelTile(TileArt.overlay, originXPx = 0, originYPx = 0)
+            // Being hit is enough to keep a touch from the elements behind.
+            .pointerInput(Unit) {}
+            .semantics { paneTitle = title },
+        contentAlignment = Alignment.Center,
+    ) {
+        PixelPanel(Modifier.width(372.dp)) {
+            Column(Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 20.dp)) {
+                PixelText(title, PixelType.m, Modifier.semantics { heading() })
+                PixelText(message, PixelType.s, Modifier.padding(top = 8.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    PixelButton(dismissText, onDismiss, Modifier.weight(1f))
+                    PixelButton(confirmText, onConfirm, Modifier.weight(1f), ButtonVariant.Go)
+                }
+            }
+        }
+    }
+}

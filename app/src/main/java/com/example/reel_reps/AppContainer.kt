@@ -9,12 +9,12 @@ import com.example.reel_reps.data.RoutineRepository
 import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.db.AppDatabase
 
-/** The app's single instances, wired by hand. Creating it opens no file. */
-class AppContainer(context: Context) {
+/** The app's single instances, wired by hand around one database file. Creating it opens no file. */
+class AppContainer(context: Context, databaseName: String = DATABASE_NAME) {
     private val appContext = context.applicationContext
 
     val database: AppDatabase =
-        Room.databaseBuilder(appContext, AppDatabase::class.java, "reel_reps.db").build()
+        Room.databaseBuilder(appContext, AppDatabase::class.java, databaseName).build()
 
     val exercises by lazy { ExerciseRepository(database) }
     val routines by lazy { RoutineRepository(database) }
@@ -23,5 +23,10 @@ class AppContainer(context: Context) {
 
     val librarySeeder by lazy {
         LibrarySeeder(database) { appContext.assets.open("exercises.json").use { it.readBytes() } }
+    }
+
+    companion object {
+        /** The owner's own data. */
+        const val DATABASE_NAME = "reel_reps.db"
     }
 }

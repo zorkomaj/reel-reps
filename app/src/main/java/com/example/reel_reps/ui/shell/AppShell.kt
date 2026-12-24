@@ -1,0 +1,115 @@
+package com.example.reel_reps.ui.shell
+
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.reel_reps.AppContainer
+import com.example.reel_reps.ui.closed.ClosedKioskScreen
+import com.example.reel_reps.ui.pixel.AwningStripe
+import com.example.reel_reps.ui.pixel.BottomBar
+import com.example.reel_reps.ui.pixel.Dest
+import com.example.reel_reps.ui.pixel.Pal
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+
+@Serializable private data object TodayRoute
+@Serializable private data object JournalRoute
+@Serializable private data object WorkoutRoute
+@Serializable private data object AquariumRoute
+@Serializable private data object RecordsRoute
+
+private val Dest.route: Any
+    get() = when (this) {
+        Dest.TODAY -> TodayRoute
+        Dest.JOURNAL -> JournalRoute
+        Dest.WORKOUT -> WorkoutRoute
+        Dest.AQUARIUM -> AquariumRoute
+        Dest.RECORDS -> RecordsRoute
+    }
+
+/** The five screens with everything around them. [openAt] is shown first; back still leads to Today. */
+@Composable
+fun AppShell(container: AppContainer, openAt: Dest = Dest.TODAY) {
+    val navController = rememberNavController()
+    val entry by navController.currentBackStackEntryAsState()
+    val current = Dest.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true } ?: Dest.TODAY
+
+    Box(Modifier.fillMaxSize().sandGround()) {
+        Screens(navController)
+        Spacer(Modifier.fillMaxWidth().height(statusBarHeight()).background(Pal.ink))
+        Box(Modifier.align(Alignment.BottomCenter)) {
+            WorkoutAwareBottomBar(container, current, navController::open)
+        }
+    }
+
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!opened && openAt != Dest.TODAY) navController.open(openAt)
+        opened = true
+    }
+}
+
+@Composable
+private fun Screens(navController: NavHostController) {
+    NavHost(
+        navController = navController,
+        startDestination = TodayRoute,
+        modifier = Modifier.fillMaxSize(),
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { ExitTransition.None },
+        predictivePopEnterTransition = { EnterTransition.None },
+        predictivePopExitTransition = { ExitTransition.None },
+    ) {
+        composable<TodayRoute> { ScreenFrame("Today", AwningStripe.Today) }
+        composable<JournalRoute> { ClosedKioskScreen("Journal", AwningStripe.Journal) }
+        composable<WorkoutRoute> { ScreenFrame("Workout", AwningStripe.Workout) }
+        composable<AquariumRoute> { ClosedKioskScreen("Aquarium", AwningStripe.Aquarium) }
+        composable<RecordsRoute> { ScreenFrame("Records", AwningStripe.Records) }
+    }
+}
+
+/**
+ * Only Today is ever kept below another screen. Nothing is saved or restored, and Today itself is
+ * replaced when it is chosen, so that every chosen screen starts at its top.
+ */
+private fun NavHostController.open(dest: Dest) = navigate(dest.route) {
+    popUpTo(graph.findStartDestination().id) { inclusive = dest == Dest.TODAY }
+    launchSingleTop = true
+}
+
+/** Reads the running workout and its time here, so that a tick redraws the bar and nothing else. */
+@Composable
+private fun WorkoutAwareBottomBar(container: AppContainer, current: Dest, onSelect: (Dest) -> Unit) {
+    val startTimes = remember(container) {
+        container.workouts.observeInProgress().map { it?.workout?.startedAtMs }.distinctUntilChanged()
+    }
+    val startedAtMs by startTimes.collectAsStateWithLifecycle(initialValue = null)
+    val elapsedText = startedAtMs?.let { key(it) { elapsedTextSince(it).value } }
+    BottomBar(current, workoutRunning = startedAtMs != null, elapsedText, onSelect)
+}

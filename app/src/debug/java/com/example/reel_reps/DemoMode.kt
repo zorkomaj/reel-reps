@@ -1,0 +1,46 @@
+package com.example.reel_reps
+
+import android.content.Context
+import android.content.Intent
+import com.example.reel_reps.ui.pixel.Dest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Opens a screen in the state of its reference picture:
+ * `adb shell am start -S -n com.example.reel_reps/.MainActivity --es demo workout`.
+ *
+ * It works on a database file of its own. The owner's file is never opened, read or written here.
+ */
+object DemoMode {
+    const val DATABASE_NAME = "reel_reps_demo.db"
+    private const val EXTRA = "demo"
+
+    /** Null for an ordinary launch. Any `demo` extra, known or not, keeps the owner's data out. */
+    fun launchFor(intent: Intent, context: Context): DemoLaunch? {
+        if (!intent.hasExtra(EXTRA)) return null
+        val appContext = context.applicationContext
+        val value = intent.getStringExtra(EXTRA)
+        return DemoLaunch(
+            openAt = when (value) {
+                "workout", "workout-rest" -> Dest.WORKOUT
+                "journal" -> Dest.JOURNAL
+                "tank" -> Dest.AQUARIUM
+                "records" -> Dest.RECORDS
+                else -> Dest.TODAY
+            },
+            sheet = when (value) {
+                "kit" -> ({ KitSheet(withDialog = false) })
+                "kit-dialog" -> ({ KitSheet(withDialog = true) })
+                else -> null
+            },
+            prepare = { freshContainer(appContext) },
+        )
+    }
+
+    /** An earlier demo still on screen keeps its unlinked file; it is not closed under its feet. */
+    private suspend fun freshContainer(context: Context): AppContainer = withContext(Dispatchers.IO) {
+        context.deleteDatabase(DATABASE_NAME)
+        AppContainer(context, DATABASE_NAME).also { it.librarySeeder.seed() }
+    }
+}

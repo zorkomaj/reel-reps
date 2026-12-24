@@ -3,27 +3,32 @@ package com.example.reel_reps
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import com.example.reel_reps.ui.theme.ReelrepsTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.core.view.WindowCompat
+import com.example.reel_reps.ui.pixel.PixelGridProvider
+import com.example.reel_reps.ui.pixel.PixelOverlayHost
+import com.example.reel_reps.ui.shell.AppShell
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        WindowCompat.enableEdgeToEdge(window)
+        // The bars lie on ink and on wood: light icons, and no veil over the wood.
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        window.isNavigationBarContrastEnforced = false
+
+        // Decided by this launch's own intent, never by anything that outlives it.
+        val demo = DemoMode.launchFor(intent, this)
+        val container = (application as ReelRepsApplication).container
         setContent {
-            ReelrepsTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
+            PixelGridProvider {
+                PixelOverlayHost {
+                    if (demo == null) AppShell(container) else Demo(demo)
                 }
             }
         }
@@ -31,17 +36,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
-}
-
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-    ReelrepsTheme {
-        Greeting("Android")
-    }
+private fun Demo(demo: DemoLaunch) {
+    val container by produceState<AppContainer?>(initialValue = null, demo) { value = demo.prepare() }
+    container?.let { demo.sheet?.invoke() ?: AppShell(it, demo.openAt) }
 }

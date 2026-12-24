@@ -1,0 +1,42 @@
+package com.example.reel_reps.ui.pixel
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.dp
+
+/** A box of the element's own size, moved by [dx] and [dy] units: the CSS box shadow without blur. */
+internal fun DrawScope.box(color: Color, dx: Int, dy: Int) =
+    drawRect(color, topLeft = Offset(dx.dp.toPx(), dy.dp.toPx()), size = size)
+
+/** The four strips of a notched outline, lying outside the box. The corners stay empty. */
+internal fun DrawScope.notchedOutline(color: Color, width: Int) {
+    val w = width.dp.toPx()
+    drawRect(color, Offset(0f, -w), Size(size.width, w))
+    drawRect(color, Offset(0f, size.height), Size(size.width, w))
+    drawRect(color, Offset(-w, 0f), Size(w, size.height))
+    drawRect(color, Offset(size.width, 0f), Size(w, size.height))
+}
+
+/** UI spec 2.1. Outline and shadow lie outside the box: 4 units around it, 8 below. */
+fun Modifier.plate(): Modifier = drawBehind {
+    box(Pal.wood, 4, 4)
+    box(Pal.wood, -4, 4)
+    box(Pal.wood, 0, 8)
+    box(Pal.ink, 4, 0)
+    box(Pal.ink, -4, 0)
+    box(Pal.ink, 0, 4)
+    box(Pal.ink, 0, -4)
+    box(Pal.white, 0, 0)
+}
+
+/** The white plate everything sits on. Padding is the content's own business. */
+@Composable
+fun PixelPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(modifier.plate()) { content() }
+}
