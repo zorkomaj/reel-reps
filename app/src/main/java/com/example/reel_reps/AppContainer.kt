@@ -2,7 +2,9 @@ package com.example.reel_reps
 
 import android.content.Context
 import androidx.room.Room
+import com.example.reel_reps.core.library.LibraryJson
 import com.example.reel_reps.data.ExerciseRepository
+import com.example.reel_reps.data.HevyImporter
 import com.example.reel_reps.data.LibrarySeeder
 import com.example.reel_reps.data.MeasurementRepository
 import com.example.reel_reps.data.RoutineRepository
@@ -34,6 +36,13 @@ class AppContainer(context: Context, databaseName: String = DATABASE_NAME) {
     val librarySeeder by lazy {
         LibrarySeeder(database) { appContext.assets.open("exercises.json").use { it.readBytes() } }
     }
+
+    /** Hevy exercise title -> library id. */
+    private val hevyAliases by lazy {
+        LibraryJson.decodeAliases(appContext.assets.open("hevy_aliases.json").use { it.readBytes() }.decodeToString())
+    }
+
+    val hevyImporter by lazy { HevyImporter(database, workoutWrites) { hevyAliases } }
 
     companion object {
         /** The owner's own data. */

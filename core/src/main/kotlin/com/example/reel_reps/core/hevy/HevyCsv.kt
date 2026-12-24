@@ -37,13 +37,12 @@ object HevyCsv {
     /** The workouts, oldest first. The file's dates are local times in [zone]. */
     fun parse(text: String, zone: ZoneId): List<HevyWorkout> =
         readSetRows(text, zone)
-            .groupBy { it.title to it.startTime }.values
+            .groupBy { it.title to it.startMs }.values
             .map(::workout)
             .sortedBy { it.startMs }
 
     private class SetRow(
         val title: String,
-        val startTime: String,
         val startMs: Long,
         val endMs: Long,
         val description: String,
@@ -70,7 +69,6 @@ object HevyCsv {
         return table.rows.map { row ->
             SetRow(
                 title = row[title],
-                startTime = row[startTime],
                 startMs = row.epochMs(startTime, zone),
                 endMs = row.epochMs(endTime, zone),
                 description = row[description],
@@ -149,11 +147,15 @@ internal class CsvRow(private val line: Int, val fields: List<String>) {
         val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
             .withIndex().associate { (index, name) -> index + 1L to name }
 
+        // It is not known which of the two Hevy writes for September.
+        val LONG_SEPTEMBER = mapOf(9L to "Sept")
+
         /** For example "9 Nov 2026, 07:05". */
         val DATE_FORMAT: DateTimeFormatter = DateTimeFormatterBuilder()
             .appendValue(ChronoField.DAY_OF_MONTH, 1, 2, SignStyle.NOT_NEGATIVE)
             .appendLiteral(' ')
-            .appendText(ChronoField.MONTH_OF_YEAR, MONTHS)
+            .optionalStart().appendText(ChronoField.MONTH_OF_YEAR, LONG_SEPTEMBER).optionalEnd()
+            .optionalStart().appendText(ChronoField.MONTH_OF_YEAR, MONTHS).optionalEnd()
             .appendLiteral(' ')
             .appendValue(ChronoField.YEAR, 4)
             .appendLiteral(", ")

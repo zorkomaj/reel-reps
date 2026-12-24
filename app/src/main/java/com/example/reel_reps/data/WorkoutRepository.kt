@@ -32,6 +32,9 @@ class WorkoutRepository(private val db: AppDatabase) {
 
     suspend fun get(workoutId: Long): WorkoutWithExercises? = dao.get(workoutId)?.sorted()
 
+    /** Every workout, the one in progress included, in the order they were added. */
+    suspend fun all(): List<WorkoutWithExercises> = dao.all().map { it.sorted() }
+
     /** Throws [IllegalStateException] if a workout is already in progress. */
     suspend fun start(routineId: Long?, title: String, nowMs: Long): Long = db.withTransaction {
         check(!dao.hasInProgress()) { "A workout is already in progress" }

@@ -19,6 +19,9 @@ interface ExerciseDao {
     )
     fun observeActive(group: MuscleGroup?): Flow<List<ExerciseEntity>>
 
+    @Query("SELECT * FROM exercise ORDER BY id")
+    suspend fun all(): List<ExerciseEntity>
+
     @Query("SELECT * FROM exercise WHERE id = :id")
     suspend fun get(id: String): ExerciseEntity?
 
@@ -107,6 +110,14 @@ interface WorkoutDao {
     @Transaction
     @Query("SELECT * FROM workout WHERE id = :id")
     suspend fun get(id: Long): WorkoutWithExercises?
+
+    /** Oldest row first. */
+    @Transaction
+    @Query("SELECT * FROM workout ORDER BY id")
+    suspend fun all(): List<WorkoutWithExercises>
+
+    @Query("SELECT importKey FROM workout WHERE importKey IS NOT NULL")
+    suspend fun importKeys(): List<String>
 
     @Query("SELECT EXISTS(SELECT 1 FROM workout WHERE status = 'IN_PROGRESS')")
     suspend fun hasInProgress(): Boolean

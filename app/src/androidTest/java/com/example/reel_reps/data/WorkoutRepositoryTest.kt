@@ -49,6 +49,25 @@ class WorkoutRepositoryTest {
     fun tearDown() = db.close()
 
     @Test
+    fun allGivesEveryWorkoutInTheOrderAddedWithItsPartsSorted() = runTest {
+        val bench = exercise("Bench")
+        val squat = exercise("Squat")
+        val later = workouts.logSession(bench, NOW, 60.0 to 8)
+        val earlier = workouts.logSession(bench, NOW - DAY_MS, 50.0 to 8)
+        val current = workouts.start(null, "Today", NOW + 1)
+        val benchEntry = workouts.logExercise(current, bench, NOW + 1, 60.0 to 8)
+        val squatEntry = workouts.logExercise(current, squat, NOW + 1, 100.0 to 5)
+        workouts.addSet(squatEntry, SetType.WARMUP, NOW + 1)
+        db.workoutDao().setExercisePosition(benchEntry, 5)
+
+        val all = workouts.all()
+
+        assertEquals(listOf(later, earlier, current), all.map { it.workout.id })
+        assertEquals(listOf(squatEntry, benchEntry), all.last().exercises.map { it.entry.id })
+        assertEquals(listOf(SetType.WARMUP, SetType.NORMAL), all.last().exercises.first().sets.map { it.type })
+    }
+
+    @Test
     fun startFromRoutineCreatesSetsFromTargetSets() = runTest {
         val bench = exercise("Bench")
         val squat = exercise("Squat")

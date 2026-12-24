@@ -164,6 +164,25 @@ class HevyCsvTest {
         )
     }
 
+    @Test fun septemberMayHaveThreeOrFourLetters() {
+        assertEquals(utc(2026, 9, 9, 7, 5), parseRows(row(start = "9 Sep 2026, 07:05")).single().startMs)
+        assertEquals(utc(2026, 9, 9, 7, 5), parseRows(row(start = "9 Sept 2026, 07:05")).single().startMs)
+        for (bad in listOf("Octt", "Se", "Septe", "September")) {
+            assertEquals(
+                "line 2: cannot read date \"9 $bad 2026, 07:05\"",
+                messageFor("$header\n${row(start = "9 $bad 2026, 07:05")}"),
+            )
+        }
+    }
+
+    @Test fun aWorkoutIsOneHoweverItsStartIsSpelled() {
+        val workouts = parseRows(
+            row(start = "9 Sep 2026, 07:05", exercise = "Rope Climb"),
+            row(start = "09 Sept 2026, 07:05", exercise = "Anchor Row"),
+        )
+        assertEquals(listOf("Rope Climb", "Anchor Row"), workouts.single().exercises.map { it.title })
+    }
+
     @Test fun headerOnlyGivesEmptyList() {
         assertEquals(emptyList<HevyWorkout>(), parse(header))
         assertEquals(emptyList<HevyWorkout>(), parse("$header\r\n"))
