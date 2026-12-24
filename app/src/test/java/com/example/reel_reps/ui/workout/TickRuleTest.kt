@@ -1,0 +1,54 @@
+package com.example.reel_reps.ui.workout
+
+import com.example.reel_reps.core.logging.SetKind
+import com.example.reel_reps.core.logging.SetPerf
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TickRuleTest {
+    @Test
+    fun weightRepsNeedsBothValues() {
+        accepted(SetPerf(SetKind.WEIGHT_REPS, 45.0, 10))
+        accepted(SetPerf(SetKind.WEIGHT_REPS, 0.0, 1))
+        refused(SetPerf(SetKind.WEIGHT_REPS))
+        refused(SetPerf(SetKind.WEIGHT_REPS, weightKg = 45.0))
+        refused(SetPerf(SetKind.WEIGHT_REPS, reps = 10))
+        refused(SetPerf(SetKind.WEIGHT_REPS, 45.0, 0))
+        refused(SetPerf(SetKind.WEIGHT_REPS, -1.0, 10))
+        refused(SetPerf(SetKind.WEIGHT_REPS, 45.0, -1))
+    }
+
+    @Test
+    fun bodyweightNeedsOnlyReps() {
+        accepted(SetPerf(SetKind.BODYWEIGHT_REPS, reps = 1))
+        accepted(SetPerf(SetKind.BODYWEIGHT_REPS, 10.0, 8))
+        refused(SetPerf(SetKind.BODYWEIGHT_REPS))
+        refused(SetPerf(SetKind.BODYWEIGHT_REPS, weightKg = 10.0))
+        refused(SetPerf(SetKind.BODYWEIGHT_REPS, reps = 0))
+        refused(SetPerf(SetKind.BODYWEIGHT_REPS, -5.0, 8))
+    }
+
+    @Test
+    fun timedNeedsSeconds() {
+        accepted(SetPerf(SetKind.TIMED, durationSec = 1))
+        refused(SetPerf(SetKind.TIMED))
+        refused(SetPerf(SetKind.TIMED, durationSec = 0))
+        refused(SetPerf(SetKind.TIMED, durationSec = -30))
+        refused(SetPerf(SetKind.TIMED, weightKg = 10.0, reps = 5))
+        refused(SetPerf(SetKind.TIMED, weightKg = -10.0, durationSec = 30))
+    }
+
+    @Test
+    fun assistedNeedsBothValues() {
+        accepted(SetPerf(SetKind.ASSISTED, 0.0, 1))
+        accepted(SetPerf(SetKind.ASSISTED, 20.0, 6))
+        refused(SetPerf(SetKind.ASSISTED, reps = 6))
+        refused(SetPerf(SetKind.ASSISTED, 20.0, 0))
+        refused(SetPerf(SetKind.ASSISTED, -20.0, 6))
+    }
+
+    private fun accepted(perf: SetPerf) = assertTrue("$perf", perf.canBeTicked())
+
+    private fun refused(perf: SetPerf) = assertFalse("$perf", perf.canBeTicked())
+}

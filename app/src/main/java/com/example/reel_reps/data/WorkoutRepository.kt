@@ -87,13 +87,14 @@ class WorkoutRepository(private val db: AppDatabase) {
         dao.insertSets(listOf(set)).single()
     }
 
-    suspend fun updateSet(setId: Long, weightKg: Double?, reps: Int?, durationSec: Int?) =
-        dao.setValues(setId, weightKg, reps, durationSec)
+    /** Returns whether the set still exists. */
+    suspend fun updateSet(setId: Long, weightKg: Double?, reps: Int?, durationSec: Int?): Boolean =
+        dao.setValues(setId, weightKg, reps, durationSec) > 0
 
     suspend fun setType(setId: Long, type: SetType) = dao.setType(setId, type)
 
-    /** Null un-ticks the set. */
-    suspend fun setDone(setId: Long, doneAtMs: Long?) = dao.setDone(setId, doneAtMs)
+    /** Null un-ticks the set. Returns whether the set still exists. */
+    suspend fun setDone(setId: Long, doneAtMs: Long?): Boolean = dao.setDone(setId, doneAtMs) > 0
 
     suspend fun removeSet(setId: Long) = dao.deleteSet(setId)
 

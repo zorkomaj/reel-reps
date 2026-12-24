@@ -174,13 +174,13 @@ interface WorkoutDao {
     @Query(
         "UPDATE set_entry SET weightKg = :weightKg, reps = :reps, durationSec = :durationSec WHERE id = :id",
     )
-    suspend fun setValues(id: Long, weightKg: Double?, reps: Int?, durationSec: Int?)
+    suspend fun setValues(id: Long, weightKg: Double?, reps: Int?, durationSec: Int?): Int
 
     @Query("UPDATE set_entry SET type = :type WHERE id = :id")
     suspend fun setType(id: Long, type: SetType)
 
     @Query("UPDATE set_entry SET doneAtMs = :doneAtMs WHERE id = :id")
-    suspend fun setDone(id: Long, doneAtMs: Long?)
+    suspend fun setDone(id: Long, doneAtMs: Long?): Int
 
     @Query("UPDATE set_entry SET position = :position WHERE id = :id")
     suspend fun setSetPosition(id: Long, position: Int)

@@ -1,0 +1,516 @@
+package com.example.reel_reps.ui.workout
+
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.reel_reps.AppContainer
+import com.example.reel_reps.core.library.MuscleGroup
+import com.example.reel_reps.core.logging.Outcome
+import com.example.reel_reps.core.logging.SetKind
+import com.example.reel_reps.core.logging.SetPerf
+import com.example.reel_reps.core.logging.SetType
+import com.example.reel_reps.data.DAY_MS
+import com.example.reel_reps.data.ExerciseRepository
+import com.example.reel_reps.data.NOW
+import com.example.reel_reps.data.RoutineRepository
+import com.example.reel_reps.data.WorkoutRepository
+import com.example.reel_reps.data.db.AppDatabase
+import com.example.reel_reps.data.db.WorkoutStatus
+import com.example.reel_reps.data.inMemoryDatabase
+import com.example.reel_reps.data.logExercise
+import com.example.reel_reps.data.logSession
+import com.example.reel_reps.data.setsOf
+import com.example.reel_reps.data.targetContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class WorkoutViewModelTest {
+    private lateinit var db: AppDatabase
+    private lateinit var workouts: WorkoutRepository
+    private lateinit var routines: RoutineRepository
+    private lateinit var exercises: ExerciseRepository
+    private lateinit var writeScope: CoroutineScope
+    private val stores = mutableListOf<ViewModelStore>()
+
+    @Volatile
+    private var now = NOW
+
+    @Before
+    fun setUp() {
+        db = inMemoryDatabase()
+        workouts = WorkoutRepository(db)
+        routines = RoutineRepository(db)
+        exercises = ExerciseRepository(db)
+        writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    }
+
+    @After
+    fun tearDown() {
+        stores.forEach { it.clear() }
+        runBlocking { writeScope.coroutineContext.job.cancelAndJoin() }
+        db.close()
+    }
+
+    @Test
+    fun stateIsNullWithNoWorkout() = runTest {
+        val viewModel = viewModel()
+        viewModel.ready.await { it }
+        assertNull(viewModel.state.value)
+    }
+
+    @Test
+    fun readyComesWithTheWorkoutAlreadyInTheState() = runTest {
+        val id = workouts.start(null, "Today", NOW)
+        val viewModel = viewModel()
+        viewModel.ready.await { it }
+        assertEquals(id, viewModel.state.value?.workoutId)
+    }
+
+    @Test
+    fun startFromRoutineShowsPrefilledRows() = runTest {
+        val bench = exercise("Bench")
+        val plank = exercise("Plank", SetKind.TIMED)
+        exercises.setSettingsNote(bench, "Seat 4")
+        workouts.logSession(bench, NOW - DAY_MS, 45.0 to 10, 45.0 to 9)
+        val routineId = routines.create("Push")
+        routines.setExercises(routineId, listOf(bench to 2, plank to 1))
+        val viewModel = viewModel()
+
+        viewModel.start(routineId, "Push")
+
+        val state = viewModel.awaitWorkout()
+        assertEquals("Push", state.title)
+        assertEquals(NOW, state.startedAtMs)
+        assertEquals(listOf(0, 3, 0, 0), listOf(state.doneSets, state.totalSets, state.xp, state.currentIndex))
+        val (first, second) = state.exercises
+        assertEquals(listOf(bench, "Bench", "Seat 4"), listOf(first.exerciseId, first.name, first.settingsNote))
+        assertEquals(MuscleGroup.CHEST, first.group)
+        assertEquals(180, first.restSec)
+        assertEquals(listOf(kg(45.0, 10), kg(45.0, 9)), first.sets.map { it.perf })
+        assertEquals(listOf(kg(45.0, 10), kg(45.0, 9)), first.sets.map { it.previous })
+        assertTrue(first.sets.none { it.done || it.outcome != null || it.xp != 0 })
+        assertEquals(SetKind.TIMED, second.kind)
+        assertEquals(listOf(SetPerf(SetKind.TIMED)), second.sets.map { it.perf })
+        assertNull(second.sets.single().previous)
+    }
+
+    @Test
+    fun startWhileInProgressIsANoOp() = runTest {
+        val viewModel = viewModel()
+        viewModel.start(null, "First")
+        val id = viewModel.awaitWorkout().workoutId
+
+        viewModel.start(null, "Second")
+        viewModel.addExercise(exercise("Bench")) // writes run in order, so the second start is over
+
+        val state = viewModel.await { it.exercises.isNotEmpty() }
+        assertEquals(id to "First", state.workoutId to state.title)
+    }
+
+    @Test
+    fun warmupRowIsLabelledWAndNormalRowsNumberFromOne() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val rows = viewModel.awaitWorkout().rows()
+        assertEquals(listOf("1", "2", "3"), rows.map { it.label })
+
+        viewModel.toggleWarmup(rows[0].id)
+        val state = viewModel.await { it.rows()[0].label == "W" }
+        assertEquals(listOf("W", "1", "2"), state.rows().map { it.label })
+        assertEquals(2, state.totalSets)
+
+        viewModel.toggleWarmup(rows[0].id)
+        viewModel.await { state -> state.rows().map { it.label } == listOf("1", "2", "3") }
+    }
+
+    @Test
+    fun tickMarksDoneAndComputesOutcomeAndXp() = runTest {
+        val bench = exercise("Bench")
+        workouts.logSession(bench, NOW - DAY_MS, 45.0 to 10)
+        val viewModel = startedWith(bench)
+        val set = viewModel.awaitWorkout().rows().single()
+        now = NOW + 77
+
+        // Straight after each other: the tick must see the edit.
+        viewModel.edit(set.id, 45.0, 11, null)
+        viewModel.tick(set.id)
+
+        val state = viewModel.await { it.doneSets == 1 }
+        val ticked = state.rows().single()
+        assertEquals(kg(45.0, 11), ticked.perf)
+        assertTrue(ticked.done)
+        assertEquals(Outcome.BEAT, ticked.outcome)
+        assertEquals(20, ticked.xp)
+        assertEquals(20, state.xp)
+        assertEquals(NOW + 77, storedSet(set.id)!!.doneAtMs)
+    }
+
+    /** A second tap that arrives late must not move the time of the set. */
+    @Test
+    fun tickingADoneSetKeepsItsTime() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val rows = viewModel.awaitWorkout().rows()
+        viewModel.edit(rows[0].id, 45.0, 10, null)
+        now = NOW + 1
+        viewModel.tick(rows[0].id)
+        now = NOW + 2
+        viewModel.tick(rows[0].id)
+        viewModel.removeSet(rows[2].id)
+
+        viewModel.await { it.totalSets == 2 }
+        assertEquals(NOW + 1, storedSet(rows[0].id)!!.doneAtMs)
+    }
+
+    @Test
+    fun firstEverExerciseTicksAsMatched() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val set = viewModel.awaitWorkout().rows().first()
+        assertNull(set.previous)
+
+        viewModel.edit(set.id, 45.0, 10, null)
+        viewModel.tick(set.id)
+
+        val ticked = viewModel.await { it.doneSets == 1 }.rows().first()
+        assertEquals(Outcome.MATCHED to 15, ticked.outcome to ticked.xp)
+    }
+
+    @Test
+    fun fourthSetGetsAPreviousFromTheThird() = runTest {
+        val bench = exercise("Bench")
+        workouts.logSession(bench, NOW - DAY_MS, 60.0 to 5, 55.0 to 5, 50.0 to 5)
+        val viewModel = startedWith(bench)
+        val state = viewModel.awaitWorkout()
+
+        viewModel.addSet(state.exercises.single().workoutExerciseId)
+
+        val fourth = viewModel.await { it.totalSets == 4 }.rows().last()
+        assertEquals("4", fourth.label)
+        assertEquals(kg(50.0, 5), fourth.previous)
+        viewModel.tick(fourth.id)
+        assertEquals(Outcome.MATCHED, viewModel.await { it.doneSets == 1 }.rows().last().outcome)
+    }
+
+    @Test
+    fun recordOnlyFromThirdSession() = runTest {
+        val bench = exercise("Bench")
+        workouts.logSession(bench, NOW - 3 * DAY_MS, 45.0 to 10)
+        val viewModel = startedWith(bench)
+        val first = viewModel.awaitWorkout().rows().single()
+        viewModel.edit(first.id, 60.0, 10, null)
+        viewModel.tick(first.id)
+        assertEquals(Outcome.BEAT, viewModel.await { it.doneSets == 1 }.rows().single().outcome)
+        now = NOW + 1
+        assertEquals(FinishResult.Finished(1), viewModel.finish())
+        viewModel.state.await { it == null }
+
+        now = NOW + DAY_MS
+        viewModel.start(null, "Third")
+        viewModel.addExercise(bench)
+        val third = viewModel.await { it.exercises.isNotEmpty() }.rows().single()
+        viewModel.edit(third.id, 65.0, 10, null)
+        viewModel.tick(third.id)
+        val ticked = viewModel.await { it.doneSets == 1 }.rows().single()
+        assertEquals(Outcome.RECORD to 35, ticked.outcome to ticked.xp)
+    }
+
+    @Test
+    fun untickRemovesOutcome() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val set = viewModel.awaitWorkout().rows().first()
+        viewModel.edit(set.id, 45.0, 10, null)
+        viewModel.tick(set.id)
+        viewModel.await { it.doneSets == 1 }
+
+        viewModel.untick(set.id)
+
+        val state = viewModel.await { it.doneSets == 0 }
+        val row = state.rows().first()
+        assertEquals(listOf(false, null, 0), listOf(row.done, row.outcome, row.xp))
+        assertEquals(kg(45.0, 10), row.perf)
+        assertEquals(0, state.xp)
+    }
+
+    @Test
+    fun tickingAnEmptyWeightedSetIsRefused() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val rows = viewModel.awaitWorkout().rows()
+
+        viewModel.tick(rows[0].id)
+        val refused = viewModel.await { it.askValueSetId != null }
+        assertEquals(rows[0].id, refused.askValueSetId)
+        assertEquals(0, refused.doneSets)
+        assertNull(storedSet(rows[0].id)!!.doneAtMs)
+
+        // Another set's edit does not answer the question, this set's does.
+        viewModel.edit(rows[1].id, 40.0, 5, null)
+        assertEquals(rows[0].id, viewModel.await { it.rows()[1].perf.reps == 5 }.askValueSetId)
+        viewModel.edit(rows[0].id, 45.0, 10, null)
+        viewModel.await { it.askValueSetId == null }
+
+        viewModel.tick(rows[0].id)
+        assertNull(viewModel.await { it.doneSets == 1 }.askValueSetId)
+    }
+
+    @Test
+    fun bodyweightSetTicksWithoutAddedWeight() = runTest {
+        val viewModel = startedWith(exercise("Push-up", SetKind.BODYWEIGHT_REPS))
+        val set = viewModel.awaitWorkout().rows().first()
+        viewModel.edit(set.id, null, 12, null)
+        viewModel.tick(set.id)
+        val state = viewModel.await { it.doneSets == 1 }
+        assertEquals(0.0, state.volumeKg, 0.0)
+        assertNull(state.askValueSetId)
+    }
+
+    @Test
+    fun writesToRowsThatAreGoneChangeNothing() = runTest {
+        val bench = exercise("Bench")
+        val viewModel = startedWith(bench)
+        val before = viewModel.awaitWorkout()
+
+        viewModel.tick(999)
+        viewModel.untick(999)
+        viewModel.edit(999, 45.0, 10, null)
+        viewModel.toggleWarmup(999)
+        viewModel.addSet(999)
+        viewModel.swap(999, bench)
+        viewModel.addExercise("missing") // rejected by the database; later writes must still run
+        viewModel.setNote(before.exercises.single().workoutExerciseId, "last")
+
+        val after = viewModel.await { it.exercises.first().note == "last" }
+        assertEquals(before.copy(exercises = before.exercises.map { it.copy(note = "last") }), after)
+    }
+
+    @Test
+    fun volumeAndCountsFollowTicks() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val rows = viewModel.awaitWorkout().rows()
+        assertEquals(0 to 3, viewModel.awaitWorkout().let { it.doneSets to it.totalSets })
+        rows.forEach { viewModel.edit(it.id, 50.0, 10, null) }
+
+        viewModel.tick(rows[0].id)
+        assertEquals(500.0, viewModel.await { it.doneSets == 1 }.volumeKg, 0.0)
+        viewModel.tick(rows[1].id)
+        assertEquals(1_000.0, viewModel.await { it.doneSets == 2 }.volumeKg, 0.0)
+        // A ticked set that becomes a warm-up counts no more.
+        viewModel.toggleWarmup(rows[0].id)
+        val warmedUp = viewModel.await { it.totalSets == 2 }
+        assertEquals(1, warmedUp.doneSets)
+        assertEquals(500.0, warmedUp.volumeKg, 0.0)
+        viewModel.untick(rows[1].id)
+        assertEquals(0.0, viewModel.await { it.doneSets == 0 }.volumeKg, 0.0)
+    }
+
+    @Test
+    fun stateSurvivesANewViewModel() = runTest {
+        val bench = exercise("Bench")
+        workouts.logSession(bench, NOW - DAY_MS, 45.0 to 10, 45.0 to 10)
+        val first = startedWith(bench)
+        val rows = first.awaitWorkout().rows()
+        first.edit(rows[0].id, 47.5, 10, null)
+        first.tick(rows[0].id)
+        val before = first.await { it.doneSets == 1 }
+
+        now = NOW + 50 * DAY_MS // even much later nothing is recomputed differently
+        assertEquals(before, viewModel().awaitWorkout())
+    }
+
+    @Test
+    fun aTickSurvivesTheViewModelBeingCleared() = runTest {
+        val store = ViewModelStore()
+        val viewModel = viewModel(store)
+        val bench = exercise("Bench")
+        val entryId = workouts.addExercise(workouts.start(null, "Today", NOW), bench, NOW)
+        val set = viewModel.await { it.exercises.isNotEmpty() }.rows().first()
+
+        viewModel.edit(set.id, 45.0, 10, null)
+        viewModel.tick(set.id)
+        store.clear()
+
+        val stored = workouts.observeInProgress().await { workout ->
+            workout!!.exercises.single { it.entry.id == entryId }.sets.first().doneAtMs != null
+        }!!.exercises.single().sets.first()
+        assertEquals(45.0 to 10, stored.weightKg to stored.reps)
+    }
+
+    @Test
+    fun previousFollowsChangesToFinishedWorkouts() = runTest {
+        val bench = exercise("Bench")
+        workouts.logSession(bench, NOW - 2 * DAY_MS, 45.0 to 10)
+        val best = workouts.logSession(bench, NOW - DAY_MS, 60.0 to 10)
+        val viewModel = startedWith(bench)
+        assertEquals(kg(60.0, 10), viewModel.awaitWorkout().rows().single().previous)
+
+        workouts.delete(best)
+
+        viewModel.await { it.rows().single().previous == kg(45.0, 10) }
+    }
+
+    @Test
+    fun finishWithNothingTickedReturnsNothingDone() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val before = viewModel.awaitWorkout()
+
+        assertEquals(FinishResult.NothingDone, viewModel.finish())
+
+        assertEquals(WorkoutStatus.IN_PROGRESS, workouts.get(before.workoutId)!!.workout.status)
+        assertEquals(before, viewModel().awaitWorkout())
+    }
+
+    @Test
+    fun finishWithoutAWorkoutReturnsNothingDone() = runTest {
+        assertEquals(FinishResult.NothingDone, viewModel().finish())
+    }
+
+    @Test
+    fun finishDropsUntickedSets() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val state = viewModel.awaitWorkout()
+        val set = state.rows()[1]
+        viewModel.edit(set.id, 45.0, 10, null)
+        viewModel.tick(set.id)
+        now = NOW + 500
+
+        assertEquals(FinishResult.Finished(1), viewModel.finish()) // waits for the tick before it
+
+        viewModel.state.await { it == null }
+        val finished = workouts.get(state.workoutId)!!
+        assertEquals(WorkoutStatus.FINISHED, finished.workout.status)
+        assertEquals(NOW + 500, finished.workout.endedAtMs)
+        assertEquals(listOf(set.id), finished.exercises.single().sets.map { it.id })
+    }
+
+    @Test
+    fun finishWithOnlyAWarmupIsFinishedWithZero() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val state = viewModel.awaitWorkout()
+        val set = state.rows().first()
+        viewModel.toggleWarmup(set.id)
+        viewModel.edit(set.id, 20.0, 10, null)
+        viewModel.tick(set.id)
+
+        assertEquals(FinishResult.Finished(0), viewModel.finish())
+        assertEquals(WorkoutStatus.FINISHED, workouts.get(state.workoutId)!!.workout.status)
+    }
+
+    @Test
+    fun swapKeepsDoneSetsOfOtherExercises() = runTest {
+        val bench = exercise("Bench")
+        val squat = exercise("Squat")
+        val press = exercise("Press")
+        workouts.logSession(press, NOW - DAY_MS, 40.0 to 10)
+        val id = workouts.start(null, "Today", NOW)
+        workouts.logExercise(id, bench, NOW, 60.0 to 5, 60.0 to 5)
+        workouts.addExercise(id, squat, NOW)
+        val viewModel = viewModel()
+        val before = viewModel.awaitWorkout()
+
+        viewModel.swap(before.exercises[1].workoutExerciseId, press)
+
+        val after = viewModel.await { it.exercises[1].exerciseId == press }
+        assertEquals(before.exercises[0], after.exercises[0])
+        assertEquals(2, after.doneSets)
+        assertEquals(listOf(kg(40.0, 10)), after.exercises[1].sets.map { it.perf })
+    }
+
+    @Test
+    fun notesAndRemovalsReachTheState() = runTest {
+        val bench = exercise("Bench")
+        val viewModel = startedWith(bench)
+        val state = viewModel.awaitWorkout()
+        val entryId = state.exercises.single().workoutExerciseId
+
+        viewModel.setNote(entryId, "slow")
+        viewModel.setSettingsNote(bench, "Seat 4")
+        viewModel.removeSet(state.rows().last().id)
+        val changed = viewModel.await { it.totalSets == 2 }.exercises.single()
+        assertEquals("slow" to "Seat 4", changed.note to changed.settingsNote)
+
+        viewModel.removeExercise(entryId)
+        assertEquals(0, viewModel.await { it.exercises.isEmpty() }.currentIndex)
+    }
+
+    @Test
+    fun discardLeavesNoWorkout() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val id = viewModel.awaitWorkout().workoutId
+        viewModel.discard()
+        viewModel.state.await { it == null }
+        assertNull(workouts.get(id))
+    }
+
+    @Test
+    fun factoryUsesTheGivenContainerAndClock() = runTest {
+        targetContext().deleteDatabase(TEST_DB)
+        val container = AppContainer(targetContext(), TEST_DB)
+        val store = ViewModelStore()
+        try {
+            val viewModel = ViewModelProvider(store, WorkoutViewModel.factory(container) { NOW + 3 })[WorkoutViewModel::class.java]
+            assertNull(container.workouts.observeInProgress().first())
+            viewModel.start(null, "Today")
+            assertEquals(NOW + 3, viewModel.awaitWorkout().startedAtMs)
+            assertNotNull(container.workouts.observeInProgress().first())
+        } finally {
+            store.clear()
+            container.applicationScope.coroutineContext.job.cancelAndJoin()
+            container.database.close()
+            targetContext().deleteDatabase(TEST_DB)
+        }
+    }
+
+    private fun viewModel(store: ViewModelStore = ViewModelStore()): WorkoutViewModel {
+        stores += store
+        val factory = viewModelFactory {
+            initializer { WorkoutViewModel(workouts, exercises, writeScope) { now } }
+        }
+        return ViewModelProvider(store, factory)[WorkoutViewModel::class.java]
+    }
+
+    /** A view model on a workout in progress with one exercise. */
+    private suspend fun startedWith(exerciseId: String): WorkoutViewModel {
+        workouts.addExercise(workouts.start(null, "Today", NOW), exerciseId, NOW)
+        return viewModel()
+    }
+
+    private suspend fun exercise(name: String, kind: SetKind = SetKind.WEIGHT_REPS) =
+        exercises.createCustom(name, MuscleGroup.CHEST, kind)
+
+    private suspend fun storedSet(setId: Long) =
+        workouts.observeInProgress().first()!!.exercises.flatMap { it.sets }.find { it.id == setId }
+
+    private fun kg(weightKg: Double, reps: Int) = SetPerf(SetKind.WEIGHT_REPS, weightKg, reps)
+
+    private fun WorkoutUiState.rows(): List<SetRow> = exercises.single().sets
+
+    private suspend fun WorkoutViewModel.awaitWorkout(): WorkoutUiState = await { true }
+
+    private suspend fun WorkoutViewModel.await(condition: (WorkoutUiState) -> Boolean): WorkoutUiState =
+        state.await { it != null && condition(it) }!!
+
+    /** On a real dispatcher, because [runTest] would skip the time of the timeout. */
+    private suspend fun <T> Flow<T>.await(condition: (T) -> Boolean): T =
+        withContext(Dispatchers.Default) { withTimeout(10_000) { first { condition(it) } } }
+
+    private companion object {
+        const val TEST_DB = "workout_view_model_test.db"
+    }
+}

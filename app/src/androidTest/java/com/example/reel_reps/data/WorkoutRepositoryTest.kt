@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -171,6 +172,30 @@ class WorkoutRepositoryTest {
         workouts.setDone(setId, null)
         assertNull(workouts.setsOf(id, entryId).first().doneAtMs)
         assertEquals(50.0 to 6, values(id, entryId).first())
+    }
+
+    @Test
+    fun setDoneTellsWhetherTheSetExists() = runTest {
+        val id = workouts.start(null, "Today", NOW)
+        val entryId = workouts.addExercise(id, exercise("Bench"), NOW)
+        val setId = workouts.setsOf(id, entryId).first().id
+
+        assertTrue(workouts.setDone(setId, NOW + 1))
+        workouts.removeSet(setId)
+        assertFalse(workouts.setDone(setId, NOW + 2))
+        assertTrue(workouts.setsOf(id, entryId).all { it.doneAtMs == null })
+    }
+
+    @Test
+    fun updateSetTellsWhetherTheSetExists() = runTest {
+        val id = workouts.start(null, "Today", NOW)
+        val entryId = workouts.addExercise(id, exercise("Bench"), NOW)
+        val setId = workouts.setsOf(id, entryId).first().id
+
+        assertTrue(workouts.updateSet(setId, 50.0, 6, null))
+        workouts.removeSet(setId)
+        assertFalse(workouts.updateSet(setId, 55.0, 6, null))
+        assertEquals(listOf<Pair<Double?, Int?>>(null to null, null to null), values(id, entryId))
     }
 
     @Test

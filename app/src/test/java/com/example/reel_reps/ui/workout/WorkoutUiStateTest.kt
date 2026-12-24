@@ -1,0 +1,155 @@
+package com.example.reel_reps.ui.workout
+
+import com.example.reel_reps.core.library.MuscleGroup
+import com.example.reel_reps.core.logging.LoggedSet
+import com.example.reel_reps.core.logging.Outcome
+import com.example.reel_reps.core.logging.Session
+import com.example.reel_reps.core.logging.SetKind
+import com.example.reel_reps.core.logging.SetPerf
+import com.example.reel_reps.core.logging.SetType
+import com.example.reel_reps.data.db.ExerciseEntity
+import com.example.reel_reps.data.db.SetEntryEntity
+import com.example.reel_reps.data.db.WorkoutEntity
+import com.example.reel_reps.data.db.WorkoutExerciseEntity
+import com.example.reel_reps.data.db.WorkoutExerciseWithSets
+import com.example.reel_reps.data.db.WorkoutWithExercises
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+private const val DAY_MS = 86_400_000L
+private const val START = 1_000 * DAY_MS
+
+class WorkoutUiStateTest {
+    private var nextId = 1L
+
+    @Test
+    fun currentIndexIsTheFirstExerciseWithAnUntickedSet() {
+        val done = exercise("a", set(done = true))
+        val open = exercise("b", set(done = true), set(done = false))
+        assertEquals(1, state(done, open, exercise("c", set(done = false))).currentIndex)
+        assertEquals(0, state(open, done).currentIndex)
+    }
+
+    @Test
+    fun currentIndexIsTheLastExerciseWhenEverythingIsTicked() {
+        assertEquals(1, state(exercise("a", set(done = true)), exercise("b", set(done = true))).currentIndex)
+    }
+
+    @Test
+    fun currentIndexIsZeroWithoutExercises() = assertEquals(0, state().currentIndex)
+
+    @Test
+    fun onlyDoneNormalWeightedSetsMakeVolume() {
+        val state = state(
+            exercise("bench", set(true, 20.0, 10, SetType.WARMUP), set(true, 60.0, 5), set(false, 60.0, 5)),
+            exercise("dips", set(true, 10.0, 8), kind = SetKind.BODYWEIGHT_REPS),
+            exercise("pull-up", set(true, 20.0, 6), kind = SetKind.ASSISTED),
+        )
+        assertEquals(300.0, state.volumeKg, 0.0)
+        assertEquals(3, state.doneSets)
+        assertEquals(4, state.totalSets)
+        assertEquals(45, state.xp) // three first-ever sets
+    }
+
+    @Test
+    fun warmupsShowTheLastWarmupAndEarnNothing() {
+        val history = session(
+            1, START - DAY_MS,
+            LoggedSet(SetType.WARMUP, kg(20.0, 12)), LoggedSet(SetType.NORMAL, kg(60.0, 5)),
+        )
+        val rows = state(
+            exercise("bench", set(true, 20.0, 12, SetType.WARMUP), set(true, 60.0, 5)),
+            history = mapOf("bench" to listOf(history)),
+        ).exercises.single().sets
+
+        assertEquals(listOf("W", "1"), rows.map { it.label })
+        assertEquals(listOf(kg(20.0, 12), kg(60.0, 5)), rows.map { it.previous })
+        assertEquals(listOf(null, Outcome.MATCHED), rows.map { it.outcome })
+        assertEquals(listOf(0, 15), rows.map { it.xp })
+    }
+
+    /** The 42 days are counted from the start of the workout, whatever time a set is ticked. */
+    @Test
+    fun previousIsRelativeToTheStart() {
+        val inside = mapOf("bench" to listOf(normalSession(1, START - 42 * DAY_MS, 60.0, 5)))
+        val outside = mapOf("bench" to listOf(normalSession(1, START - 42 * DAY_MS - 1, 60.0, 5)))
+        val bench = exercise("bench", set(true, 60.0, 5, doneAtMs = START + DAY_MS))
+        assertEquals(kg(60.0, 5), state(bench, history = inside).exercises.single().sets.single().previous)
+        assertNull(state(bench, history = outside).exercises.single().sets.single().previous)
+    }
+
+    /** Too old to be the previous value, but still part of the all-time best and the session count. */
+    @Test
+    fun oldSessionsStillCountForRecords() {
+        val old = listOf(
+            normalSession(1, START - 200 * DAY_MS, 60.0, 5),
+            normalSession(2, START - 100 * DAY_MS, 80.0, 5),
+        )
+        fun outcome(weightKg: Double) = state(exercise("bench", set(true, weightKg, 5)), history = mapOf("bench" to old))
+            .exercises.single().sets.single().outcome
+        assertEquals(Outcome.RECORD, outcome(81.0))
+        assertEquals(Outcome.MATCHED, outcome(80.0))
+    }
+
+    /** A session with only a warm-up is no session of the exercise. */
+    @Test
+    fun warmupOnlySessionsDoNotCountTowardsARecord() {
+        val history = listOf(
+            normalSession(1, START - 3 * DAY_MS, 60.0, 5),
+            session(2, START - 2 * DAY_MS, LoggedSet(SetType.WARMUP, kg(100.0, 5))),
+        )
+        val set = state(exercise("bench", set(true, 70.0, 5)), history = mapOf("bench" to history))
+            .exercises.single().sets.single()
+        assertEquals(Outcome.BEAT, set.outcome)
+    }
+
+    @Test
+    fun askedSetIsDroppedWhenItIsGone() {
+        val bench = exercise("bench", set(false))
+        val id = bench.sets.single().id
+        assertEquals(id, state(bench, asked = id).askValueSetId)
+        assertNull(state(bench, asked = id + 1_000).askValueSetId)
+    }
+
+    private fun state(
+        vararg exercises: WorkoutExerciseWithSets,
+        history: Map<String, List<Session>> = emptyMap(),
+        asked: Long? = null,
+    ) = workoutUiState(
+        WorkoutWithExercises(WorkoutEntity(id = 99, title = "Push", startedAtMs = START), exercises.toList()),
+        history,
+        asked,
+    )
+
+    private fun exercise(id: String, vararg sets: SetEntryEntity, kind: SetKind = SetKind.WEIGHT_REPS) =
+        WorkoutExerciseWithSets(
+            WorkoutExerciseEntity(id = nextId++, workoutId = 99, exerciseId = id, position = 0),
+            ExerciseEntity(id, id, MuscleGroup.CHEST, equipment = null, kind = kind),
+            sets.toList(),
+        )
+
+    private fun set(
+        done: Boolean,
+        weightKg: Double? = 50.0,
+        reps: Int? = 5,
+        type: SetType = SetType.NORMAL,
+        doneAtMs: Long = START + 1,
+    ) = SetEntryEntity(
+        id = nextId++,
+        workoutExerciseId = 0,
+        position = 0,
+        type = type,
+        weightKg = weightKg,
+        reps = reps,
+        doneAtMs = doneAtMs.takeIf { done },
+    )
+
+    private fun kg(weightKg: Double, reps: Int) = SetPerf(SetKind.WEIGHT_REPS, weightKg, reps)
+
+    private fun session(workoutId: Long, endedAtMs: Long, vararg sets: LoggedSet) =
+        Session(workoutId, endedAtMs, sets.toList())
+
+    private fun normalSession(workoutId: Long, endedAtMs: Long, weightKg: Double, reps: Int) =
+        session(workoutId, endedAtMs, LoggedSet(SetType.NORMAL, kg(weightKg, reps)))
+}
