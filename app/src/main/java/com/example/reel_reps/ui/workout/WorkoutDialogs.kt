@@ -1,0 +1,123 @@
+package com.example.reel_reps.ui.workout
+
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import com.example.reel_reps.ui.pixel.ButtonVariant
+import com.example.reel_reps.ui.pixel.OverlayGround
+import com.example.reel_reps.ui.pixel.Pal
+import com.example.reel_reps.ui.pixel.PixelButton
+import com.example.reel_reps.ui.pixel.PixelDialog
+import com.example.reel_reps.ui.pixel.PixelOverlay
+import com.example.reel_reps.ui.pixel.PixelPanel
+import com.example.reel_reps.ui.pixel.PixelText
+import com.example.reel_reps.ui.pixel.PixelType
+import com.example.reel_reps.ui.pixel.numberFrame
+
+/** What fits on the chip of the exercise's header, in one line. */
+private const val MAX_SETTINGS_LENGTH = 40
+
+@Composable
+fun FinishDialog(untickedSets: Int, onFinish: () -> Unit, onDismiss: () -> Unit) = PixelDialog(
+    title = "Finish workout?",
+    message = untickedText(untickedSets),
+    confirmText = "Finish",
+    onConfirm = onFinish,
+    dismissText = "Go back",
+    onDismiss = onDismiss,
+)
+
+@Composable
+fun DiscardDialog(onDiscard: () -> Unit, onDismiss: () -> Unit) = PixelDialog(
+    title = "Discard workout?",
+    message = "No set is ticked, so there is nothing to save. This cannot be undone.",
+    confirmText = "Discard",
+    onConfirm = onDiscard,
+    dismissText = "Go back",
+    onDismiss = onDismiss,
+)
+
+/** One line about the machine. It stands high, so that the keyboard does not reach it. */
+@Composable
+fun SettingsDialog(initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) = PixelOverlay {
+    var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val save = { onSave(value.text.trim()) }
+    OverlayGround("Machine settings", onBack = onDismiss, contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.padding(top = 120.dp)) {
+            PixelPanel(Modifier.width(372.dp).pointerInput(Unit) { detectTapGestures {} }) {
+                Column(Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 20.dp)) {
+                    PixelText("Machine settings", PixelType.m, Modifier.semantics { heading() })
+                    // The one place where the kit's PixelText cannot be used: it does not take input.
+                    BasicTextField(
+                        value = value,
+                        onValueChange = { if (it.text.length <= MAX_SETTINGS_LENGTH) value = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                            .height(48.dp)
+                            .focusRequester(focus)
+                            .semantics { contentDescription = "Machine settings" },
+                        textStyle = PixelType.s,
+                        singleLine = true,
+                        cursorBrush = SolidColor(Pal.ink),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { save() }),
+                        decorationBox = { field ->
+                            Box(
+                                Modifier
+                                    .drawBehind {
+                                        drawRect(Pal.sand)
+                                        numberFrame(marked = false)
+                                    }
+                                    .padding(start = 10.dp, top = 4.dp, end = 10.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) { field() }
+                        },
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        PixelButton("Cancel", onDismiss, Modifier.weight(1f))
+                        PixelButton("Save", save, Modifier.weight(1f), ButtonVariant.Go)
+                    }
+                }
+            }
+        }
+    }
+}

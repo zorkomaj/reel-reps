@@ -23,6 +23,22 @@ internal fun DrawScope.notchedOutline(color: Color, width: Int) {
     drawRect(color, Offset(size.width, 0f), Size(w, size.height))
 }
 
+/** A frame lying inside the box, with full corners. */
+internal fun DrawScope.insetFrame(color: Color, width: Int) {
+    val w = width.dp.toPx()
+    drawRect(color, Offset.Zero, Size(size.width, w))
+    drawRect(color, Offset(0f, size.height - w), Size(size.width, w))
+    drawRect(color, Offset.Zero, Size(w, size.height))
+    drawRect(color, Offset(size.width - w, 0f), Size(w, size.height))
+}
+
+/** UI spec 2.8: the frame of a number box, all red if its value is [marked] as not usable. */
+internal fun DrawScope.numberFrame(marked: Boolean) {
+    if (marked) return insetFrame(Pal.red, 4)
+    insetFrame(Pal.ink, 2)
+    drawRect(Pal.tan, size = Size(size.width, 4.dp.toPx()))
+}
+
 /** UI spec 2.1. Outline and shadow lie outside the box: 4 units around it, 8 below. */
 fun Modifier.plate(): Modifier = drawBehind {
     box(Pal.wood, 4, 4)

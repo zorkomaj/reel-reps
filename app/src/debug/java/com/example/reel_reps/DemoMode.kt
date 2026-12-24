@@ -24,7 +24,7 @@ object DemoMode {
         val value = intent.getStringExtra(EXTRA)
         return DemoLaunch(
             openAt = when (value) {
-                "workout", "workout-rest" -> Dest.WORKOUT
+                "workout", "workout-rest", "workout-kinds" -> Dest.WORKOUT
                 "journal" -> Dest.JOURNAL
                 "tank" -> Dest.AQUARIUM
                 "records" -> Dest.RECORDS
@@ -35,7 +35,14 @@ object DemoMode {
                 "kit-dialog" -> ({ KitSheet(withDialog = true) })
                 else -> null
             },
-            prepare = { freshContainer(appContext) },
+            prepare = {
+                freshContainer(appContext).also {
+                    when (value) {
+                        "workout", "workout-rest" -> DemoWorkouts.pushDay(it)
+                        "workout-kinds" -> DemoWorkouts.otherKinds(it)
+                    }
+                }
+            },
         )
     }
 

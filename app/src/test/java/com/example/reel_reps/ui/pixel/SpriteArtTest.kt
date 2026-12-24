@@ -2,6 +2,7 @@ package com.example.reel_reps.ui.pixel
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import com.example.reel_reps.ui.workout.PierArt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -161,6 +162,28 @@ class SpriteArtTest {
             val hole = (x == 0 && y == 1) || (x == 2 && y == 3)
             assertPixel(if (hole) null else Pal.ink, overlay, x, y)
         }
+    }
+
+    /**
+     * The hash is of a separate port of the mockup's code, which matched the reference picture in
+     * every pixel that the awning and the clock leave open.
+     */
+    @Test
+    fun pierSceneMatchesTheReferencePicture() {
+        val scene = PierArt.idle(PierArt.STILL_SECONDS)
+        assertEquals(206, scene.width)
+        assertEquals(84, scene.height)
+        assertEquals("2c5b4528", hash(scene))
+    }
+
+    @Test
+    fun pierSceneContinuesBeyondTheColumnWithoutMoving() {
+        val plain = PierArt.idle(PierArt.STILL_SECONDS)
+        val wide = PierArt.idle(PierArt.STILL_SECONDS, columnsLeft = 5, columnsRight = 5)
+        assertEquals(216, wide.width)
+        for (y in 0 until plain.height) for (x in 0 until plain.width) assertEquals(plain[x, y], wide[x + 5, y])
+        assertEquals("nothing is left open", wide.width * wide.height, filled(wide))
+        assertPixel(Pal.tan, wide, 215, 53)
     }
 
     @Test

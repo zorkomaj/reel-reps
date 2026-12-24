@@ -15,9 +15,11 @@ import com.example.reel_reps.data.db.SetEntryEntity
 import com.example.reel_reps.data.db.WorkoutExerciseWithSets
 import com.example.reel_reps.data.db.WorkoutWithExercises
 
+const val WARMUP_LABEL = "W"
+
 data class SetRow(
     val id: Long,
-    /** "W" for a warm-up, else the number among the normal sets, from "1". */
+    /** [WARMUP_LABEL] for a warm-up, else the number among the normal sets, from "1". */
     val label: String,
     val previous: SetPerf?,
     val perf: SetPerf,
@@ -25,6 +27,14 @@ data class SetRow(
     /** Only for a done normal set. */
     val outcome: Outcome?,
     val xp: Int,
+)
+
+/** The previous values of an exercise's normal sets, summed up. */
+data class LastBest(
+    /** How many normal sets have a previous value. */
+    val sets: Int,
+    /** The highest-scoring of those values. */
+    val best: SetPerf,
 )
 
 data class ExerciseBlock(
@@ -37,6 +47,8 @@ data class ExerciseBlock(
     val restSec: Int,
     val note: String,
     val sets: List<SetRow>,
+    /** Null without recent history. */
+    val lastBest: LastBest?,
 )
 
 /** The workout in progress. Warm-ups count in none of the totals. */
@@ -99,14 +111,16 @@ private fun exerciseBlock(item: WorkoutExerciseWithSets, history: List<Session>,
     val kind = item.exercise.kind
     val records = Records.compute(history.flatMap { it.datedSets() })
     var number = 0
+    val references = mutableListOf<SetPerf>()
     val rows = item.sets.map { set ->
         val perf = set.perf(kind)
         val done = set.doneAtMs != null
         if (set.type == SetType.WARMUP) {
-            SetRow(set.id, "W", Reference.warmupReference(history, startedAtMs), perf, done, outcome = null, xp = 0)
+            SetRow(set.id, WARMUP_LABEL, Reference.warmupReference(history, startedAtMs), perf, done, outcome = null, xp = 0)
         } else {
             number++
             val previous = Reference.referenceFor(number, history, startedAtMs)
+            previous?.let(references::add)
             val outcome = if (!done) null else Scoring.outcome(
                 current = Scoring.score(perf),
                 reference = previous?.let(Scoring::score),
@@ -126,6 +140,7 @@ private fun exerciseBlock(item: WorkoutExerciseWithSets, history: List<Session>,
         restSec = item.exercise.restSec,
         note = item.entry.note,
         sets = rows,
+        lastBest = references.maxByOrNull(Scoring::score)?.let { LastBest(references.size, it) },
     )
 }
 

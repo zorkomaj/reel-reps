@@ -40,6 +40,12 @@ data class PixelMetrics(val windowWidthPx: Int, val realDensity: Float) {
     /** Left edge of the centred 412-unit column. */
     val columnLeftPx: Int = (windowWidthPx - PixelGrid.COLUMN_ART * artPx) / 2
 
+    /** Whole art pixels needed on either side of the column to reach the window's edges. */
+    val artColumnsLeft: Int = artPxToCover(columnLeftPx)
+    val artColumnsRight: Int = artPxToCover(windowWidthPx - columnLeftPx - PixelGrid.COLUMN_ART * artPx)
+
+    private fun artPxToCover(px: Int): Int = (px + artPx - 1) / artPx
+
     fun unitsForRealDp(dp: Float): Float = dp * realDensity / unitPx
 
     /** Device pixels of a position that the mockup's browser first snapped to a whole unit. */

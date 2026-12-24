@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -33,6 +34,8 @@ import com.example.reel_reps.ui.pixel.BottomBar
 import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.pixel.WorkoutStatus
+import com.example.reel_reps.ui.workout.WorkoutScreen
+import com.example.reel_reps.ui.workout.WorkoutViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -60,7 +63,7 @@ fun AppShell(container: AppContainer, openAt: Dest = Dest.TODAY) {
     val current = Dest.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true } ?: Dest.TODAY
 
     Box(Modifier.fillMaxSize().sandGround()) {
-        Screens(navController)
+        Screens(container, navController)
         Spacer(Modifier.fillMaxWidth().height(statusBarHeight()).background(Pal.ink))
         Box(Modifier.align(Alignment.BottomCenter)) {
             WorkoutAwareBottomBar(container, current, navController::open)
@@ -75,7 +78,7 @@ fun AppShell(container: AppContainer, openAt: Dest = Dest.TODAY) {
 }
 
 @Composable
-private fun Screens(navController: NavHostController) {
+private fun Screens(container: AppContainer, navController: NavHostController) {
     NavHost(
         navController = navController,
         startDestination = TodayRoute,
@@ -89,7 +92,13 @@ private fun Screens(navController: NavHostController) {
     ) {
         composable<TodayRoute> { ScreenFrame("Today", AwningStripe.Today) }
         composable<JournalRoute> { ClosedKioskScreen("Journal", AwningStripe.Journal) }
-        composable<WorkoutRoute> { ScreenFrame("Workout", AwningStripe.Workout) }
+        composable<WorkoutRoute> {
+            WorkoutScreen(
+                vm = viewModel(factory = WorkoutViewModel.factory(container, System::currentTimeMillis)),
+                onPickExercise = {}, // There is no exercise picker yet.
+                onFinished = { navController.open(Dest.TODAY) },
+            )
+        }
         composable<AquariumRoute> { ClosedKioskScreen("Aquarium", AwningStripe.Aquarium) }
         composable<RecordsRoute> { ScreenFrame("Records", AwningStripe.Records) }
     }

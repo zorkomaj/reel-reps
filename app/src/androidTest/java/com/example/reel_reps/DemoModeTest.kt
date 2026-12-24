@@ -233,20 +233,22 @@ class DemoModeTest {
 
     @Test
     fun everyDemoValueOpensItsDestination() {
-        val expected = listOf(
-            "today" to "Today",
-            "workout" to "Workout",
-            "workout-rest" to "Workout",
-            "journal" to "Journal",
-            "tank" to "Aquarium",
-            "records" to "Records",
-        )
+        val expected = listOf("today" to "Today", "journal" to "Journal", "tank" to "Aquarium", "records" to "Records")
         for ((demo, title) in expected) {
             launch(demo).use {
                 waitForCentreButton("Start workout")
                 compose.waitForIdle()
                 assertEquals("selected for $demo", listOf(title), selectedDestinations())
                 assertEquals("sign for $demo", listOf(title), texts(isHeading()))
+            }
+        }
+        // These come with a workout in progress: the sign is its title, the centre button its time.
+        for ((demo, title) in listOf("workout" to "Push day", "workout-rest" to "Push day", "workout-kinds" to "Mixed day")) {
+            launch(demo).use {
+                waitForCentreButton("Workout in progress")
+                compose.waitUntil(20_000) { title in texts(isHeading()) }
+                val time = selectedDestinations().single()
+                assertTrue("selected for $demo: $time", time.matches(Regex("24:\\d\\d")))
             }
         }
     }

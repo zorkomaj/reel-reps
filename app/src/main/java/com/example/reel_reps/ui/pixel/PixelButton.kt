@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** UI spec 2.3. */
@@ -38,8 +40,11 @@ enum class ButtonVariant(
 
 /** The whole button sits 2 units higher than its box at rest and sinks 4 when pressed. */
 private const val REST_SHIFT = -2
-private const val PRESSED_SHIFT = 2
 
+/** How far a pressed button moves down from its place at rest. Its bottom edge stays where it is. */
+internal const val PRESS_DEPTH = 4
+
+/** [sidePadding] may be made smaller where a long label must fit a button of fixed width. */
 @Composable
 fun PixelButton(
     text: String,
@@ -47,35 +52,76 @@ fun PixelButton(
     modifier: Modifier = Modifier,
     variant: ButtonVariant = ButtonVariant.Default,
     enabled: Boolean = true,
+    sidePadding: Dp = 14.dp,
+) = ButtonBox(onClick, modifier.defaultMinSize(minHeight = 48.dp), variant, enabled, REST_SHIFT, sidePadding) {
+    PixelText(text, style = PixelType.m.copy(color = it, textAlign = TextAlign.Center))
+}
+
+/** The 36 unit high button in the awning: Finish, Back. A touch may miss it by a little. */
+@Composable
+fun PixelHeaderButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    variant: ButtonVariant = ButtonVariant.Ok,
+    enabled: Boolean = true,
+) = ButtonBox(onClick, modifier.height(36.dp), variant, enabled, restShift = 0, sidePadding = 10.dp) {
+    PixelText(text, style = PixelType.s.copy(color = it), maxLines = 1)
+}
+
+/** A button around any [content], which is given the colour to draw itself in. */
+@Composable
+internal fun ButtonBox(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    variant: ButtonVariant = ButtonVariant.Default,
+    enabled: Boolean = true,
+    restShift: Int = REST_SHIFT,
+    sidePadding: Dp = 14.dp,
+    content: @Composable (Color) -> Unit,
 ) {
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     // In touch mode a tap does not focus the button, so this is only ever true with a keyboard.
     val focused by interactions.collectIsFocusedAsState()
-    val shift = if (pressed && enabled) PRESSED_SHIFT else REST_SHIFT
+    val sunk = pressed && enabled
+    val shift = if (sunk) restShift + PRESS_DEPTH else restShift
     Box(
         modifier
             .clickable(interactions, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .defaultMinSize(minHeight = 48.dp)
-            .drawBehind {
-                translate(top = shift.dp.toPx()) {
-                    if (!enabled) {
-                        raised(Pal.mist, Pal.mist, Pal.steel)
-                    } else if (pressed) {
-                        notchedOutline(Pal.ink, 4)
-                        face(variant.ground, variant.highlight)
-                    } else {
-                        raised(variant.ground, variant.highlight, variant.underside)
-                    }
-                    if (focused) focusOutline()
-                }
-            }
+            .buttonFace(
+                ground = if (enabled) variant.ground else Pal.mist,
+                highlight = if (enabled) variant.highlight else Pal.mist,
+                underside = if (enabled) variant.underside else Pal.steel,
+                sunk = sunk,
+                shift = shift,
+                focused = focused,
+            )
             .offset(y = shift.dp)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = sidePadding),
         contentAlignment = Alignment.Center,
     ) {
-        val color = if (enabled) variant.text else Pal.slate
-        PixelText(text, style = PixelType.m.copy(color = color, textAlign = TextAlign.Center))
+        content(if (enabled) variant.text else Pal.slate)
+    }
+}
+
+/** UI spec 2.3: the drawing of a button, moved down by [shift] units. */
+internal fun Modifier.buttonFace(
+    ground: Color,
+    highlight: Color,
+    underside: Color,
+    sunk: Boolean,
+    shift: Int,
+    focused: Boolean,
+): Modifier = drawBehind {
+    translate(top = shift.dp.toPx()) {
+        if (sunk) {
+            notchedOutline(Pal.ink, 4)
+            face(ground, highlight)
+        } else {
+            raised(ground, highlight, underside)
+        }
+        if (focused) focusOutline()
     }
 }
 

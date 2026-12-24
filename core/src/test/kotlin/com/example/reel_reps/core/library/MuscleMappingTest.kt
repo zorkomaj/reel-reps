@@ -29,5 +29,17 @@ class MuscleMappingTest {
         assertEquals(expected, expected.mapValues { (muscle, _) -> MuscleMapping.groupFor(muscle) })
     }
 
+    @Test fun everyGroupHasItsOwnWater() {
+        val expected = mapOf(
+            MuscleGroup.CHEST to "Coast",
+            MuscleGroup.BACK to "Lake",
+            MuscleGroup.LEGS to "River",
+            MuscleGroup.CORE to "Mangrove",
+            MuscleGroup.ARMS to "Stream",
+            MuscleGroup.SHOULDERS to "Reef",
+        )
+        assertEquals(expected, MuscleGroup.entries.associateWith { it.waterName })
+    }
+
     @Test fun unknownMuscleMapsToNull() { assertNull(MuscleMapping.groupFor("gills")) }
 }

@@ -112,6 +112,23 @@ class WorkoutUiStateTest {
         assertNull(state(bench, asked = id + 1_000).askValueSetId)
     }
 
+    /** Set 1 was best in the older session, set 2 in the newer one; the warm-up and the empty history count for nothing. */
+    @Test
+    fun lastBestCountsSetsWithAPreviousValueAndKeepsTheBest() {
+        val history = listOf(
+            session(2, START - DAY_MS, LoggedSet(SetType.NORMAL, kg(40.0, 10)), LoggedSet(SetType.NORMAL, kg(47.5, 8))),
+            session(1, START - 2 * DAY_MS, LoggedSet(SetType.WARMUP, kg(100.0, 10)), LoggedSet(SetType.NORMAL, kg(45.0, 10))),
+        )
+        val blocks = state(
+            exercise("bench", set(false, type = SetType.WARMUP), set(true), set(false)),
+            exercise("new", set(false)),
+            history = mapOf("bench" to history),
+        ).exercises
+        assertEquals(listOf(kg(45.0, 10), kg(47.5, 8)), blocks[0].sets.drop(1).map { it.previous })
+        assertEquals(LastBest(sets = 2, best = kg(47.5, 8)), blocks[0].lastBest)
+        assertNull(blocks[1].lastBest)
+    }
+
     private fun state(
         vararg exercises: WorkoutExerciseWithSets,
         history: Map<String, List<Session>> = emptyMap(),

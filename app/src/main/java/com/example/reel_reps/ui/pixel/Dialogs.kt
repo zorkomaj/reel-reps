@@ -1,8 +1,10 @@
 package com.example.reel_reps.ui.pixel
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -49,6 +52,43 @@ fun PixelOverlayHost(content: @Composable () -> Unit) {
     }
 }
 
+/** Draws [content] over the whole window for as long as this stays composed. */
+@Composable
+internal fun PixelOverlay(content: @Composable () -> Unit) {
+    val overlays = LocalOverlays.current
+    val current = rememberUpdatedState(content)
+    DisposableEffect(overlays) {
+        val overlay: @Composable () -> Unit = { current.value() }
+        overlays.open.add(overlay)
+        onDispose { overlays.open.remove(overlay) }
+    }
+}
+
+/**
+ * The dithered ground of an overlay. It keeps every touch from the screen behind; [onTap] hears of
+ * those beside the plate. System back means [onBack].
+ */
+@Composable
+internal fun OverlayGround(
+    title: String,
+    onBack: () -> Unit,
+    contentAlignment: Alignment,
+    onTap: () -> Unit = {},
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val tapped by rememberUpdatedState(onTap)
+    BackHandler(onBack = onBack)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pixelTile(TileArt.overlay, originXPx = 0, originYPx = 0)
+            .pointerInput(Unit) { detectTapGestures { tapped() } }
+            .semantics { paneTitle = title },
+        contentAlignment = contentAlignment,
+        content = content,
+    )
+}
+
 /**
  * A question with two answers, over the whole window. System back means [onDismiss]; touches
  * outside the plate do nothing. It stays open until the caller stops composing it.
@@ -62,15 +102,7 @@ fun PixelDialog(
     dismissText: String,
     onDismiss: () -> Unit,
 ) {
-    val overlays = LocalOverlays.current
-    val plate = rememberUpdatedState<@Composable () -> Unit> {
-        DialogPlate(title, message, confirmText, onConfirm, dismissText, onDismiss)
-    }
-    DisposableEffect(overlays) {
-        val overlay: @Composable () -> Unit = { plate.value() }
-        overlays.open.add(overlay)
-        onDispose { overlays.open.remove(overlay) }
-    }
+    PixelOverlay { DialogPlate(title, message, confirmText, onConfirm, dismissText, onDismiss) }
 }
 
 @Composable
@@ -82,16 +114,7 @@ private fun DialogPlate(
     dismissText: String,
     onDismiss: () -> Unit,
 ) {
-    BackHandler(onBack = onDismiss)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .pixelTile(TileArt.overlay, originXPx = 0, originYPx = 0)
-            // Being hit is enough to keep a touch from the elements behind.
-            .pointerInput(Unit) {}
-            .semantics { paneTitle = title },
-        contentAlignment = Alignment.Center,
-    ) {
+    OverlayGround(title, onBack = onDismiss, contentAlignment = Alignment.Center) {
         PixelPanel(Modifier.width(372.dp)) {
             Column(Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 20.dp)) {
                 PixelText(title, PixelType.m, Modifier.semantics { heading() })
