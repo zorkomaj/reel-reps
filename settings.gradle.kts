@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "reel-reps"
 include(":app")
+include(":core")
