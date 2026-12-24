@@ -103,6 +103,14 @@ class WorkoutScreenTest {
         compose.onNodeWithText("3 sets · last 3 × 12 @ 32 kg").assertExists()
     }
 
+    /** The description takes the place of the text for a screen reader. */
+    @Test
+    fun numberBoxesSpeakTheirValue() {
+        openWorkout()
+        cell("1", "kg").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "45"))
+        cell("1", "reps").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "10"))
+    }
+
     @Test
     fun noRowLooksDoneBeforeTicking() {
         openWorkout()

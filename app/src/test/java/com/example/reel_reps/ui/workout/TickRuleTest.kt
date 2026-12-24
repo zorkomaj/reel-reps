@@ -2,6 +2,7 @@ package com.example.reel_reps.ui.workout
 
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetPerf
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,6 +47,25 @@ class TickRuleTest {
         refused(SetPerf(SetKind.ASSISTED, reps = 6))
         refused(SetPerf(SetKind.ASSISTED, 20.0, 0))
         refused(SetPerf(SetKind.ASSISTED, -20.0, 6))
+    }
+
+    /** The red mark names exactly the values that keep a set from being ticked. */
+    @Test
+    fun namesTheFieldsThatAreLacking() {
+        assertLacks(SetPerf(SetKind.WEIGHT_REPS), SetField.WEIGHT, SetField.REPS)
+        assertLacks(SetPerf(SetKind.WEIGHT_REPS, 45.0, 0), SetField.REPS)
+        assertLacks(SetPerf(SetKind.WEIGHT_REPS, -1.0, 10), SetField.WEIGHT)
+        assertLacks(SetPerf(SetKind.WEIGHT_REPS, 45.0, 10))
+        assertLacks(SetPerf(SetKind.ASSISTED, reps = 6), SetField.WEIGHT)
+        assertLacks(SetPerf(SetKind.BODYWEIGHT_REPS), SetField.REPS)
+        assertLacks(SetPerf(SetKind.BODYWEIGHT_REPS, -5.0, 8), SetField.WEIGHT)
+        assertLacks(SetPerf(SetKind.TIMED), SetField.SECONDS)
+        assertLacks(SetPerf(SetKind.TIMED, durationSec = 40))
+    }
+
+    private fun assertLacks(perf: SetPerf, vararg fields: SetField) {
+        assertEquals("$perf", fields.toList(), SetField.entries.filter(perf::lacks))
+        assertEquals("$perf", fields.isEmpty(), perf.canBeTicked())
     }
 
     private fun accepted(perf: SetPerf) = assertTrue("$perf", perf.canBeTicked())

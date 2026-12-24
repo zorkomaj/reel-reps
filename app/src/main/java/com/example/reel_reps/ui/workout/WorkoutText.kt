@@ -62,5 +62,8 @@ fun outcomeTexts(outcome: Outcome, water: String): List<String> = when (outcome)
 }
 
 /** Asked before finishing with [count] sets left un-ticked. */
-fun untickedText(count: Int): String =
-    if (count == 1) "1 set is not ticked and will be dropped." else "$count sets are not ticked and will be dropped."
+fun untickedText(count: Int): String = when (count) {
+    0 -> "Every set is ticked." // the last one while the question was open
+    1 -> "1 set is not ticked and will be dropped."
+    else -> "$count sets are not ticked and will be dropped."
+}

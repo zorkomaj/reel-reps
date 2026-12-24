@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -189,12 +190,6 @@ private fun SetTableRow(
     }
 }
 
-private fun SetPerf.lacks(field: SetField): Boolean = when (field) {
-    SetField.WEIGHT -> weightKg == null && kind != SetKind.BODYWEIGHT_REPS
-    SetField.REPS -> (reps ?: 0) < 1
-    SetField.SECONDS -> (durationSec ?: 0) < 1
-}
-
 /** UI spec 2.8. Without a [ground] there is no frame either, only the number; a tap still edits it. */
 @Composable
 private fun NumberBox(
@@ -211,6 +206,8 @@ private fun NumberBox(
         .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
         .semantics {
             contentDescription = "Set ${set.label} $unit"
+            // The description is spoken instead of the text, so the number has to be said here.
+            stateDescription = text.ifEmpty { "Empty" }
             if (marked) error("Enter a value")
         }
         .drawBehind {

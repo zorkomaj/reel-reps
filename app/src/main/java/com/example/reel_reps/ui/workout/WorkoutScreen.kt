@@ -1,5 +1,6 @@
 package com.example.reel_reps.ui.workout
 
+import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,6 +37,8 @@ import com.example.reel_reps.ui.pixel.PixelType
 import com.example.reel_reps.ui.pixel.artColumn
 import com.example.reel_reps.ui.shell.ScreenFrame
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -50,6 +53,8 @@ private const val UNDER_AWNING = 20
 /** The scene and the numbers come before the exercises in the list. */
 private const val ITEMS_ABOVE_EXERCISES = 2
 
+private const val TAG = "ReelReps"
+
 private sealed interface Open {
     data class Number(val setId: Long, val field: SetField) : Open
     data class Options(val setId: Long) : Open
@@ -57,8 +62,9 @@ private sealed interface Open {
     /** The question before a set goes that is logged, or the last one of its exercise. */
     data class Remove(val setId: Long) : Open
     data class Settings(val exerciseId: String) : Open
-    data class Finish(val untickedSets: Int) : Open
-    data object Discard : Open
+
+    /** The end of the workout. What there is to ask depends on the sets as they are now. */
+    data object Finish : Open
 }
 
 /**
@@ -74,14 +80,27 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
     var leaving by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<Open?>(null) }
 
-    fun finish() {
-        open = null
+    /** [write] ends the workout and says whether it did. If it did not, the question comes again. */
+    fun leave(write: suspend () -> Boolean) {
+        if (leaving) return
         leaving = true
+        open = null
         // Navigation needs the main thread; the write queue answers from another one.
         scope.launch(Dispatchers.Main) {
-            vm.finish()
-            onFinished()
+            try {
+                if (write()) return@launch onFinished()
+                open = Open.Finish
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                Log.e(TAG, "Could not end the workout", e)
+            }
+            leaving = false
         }
+    }
+
+    fun finish() = leave {
+        vm.finish()
+        true
     }
 
     val workout = state
@@ -95,12 +114,7 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
         trailing = {
             PixelHeaderButton("Finish", enabled = !leaving, onClick = {
                 val sets = workout.exercises.flatMap { it.sets }
-                val unticked = sets.count { !it.done }
-                when {
-                    unticked == sets.size -> open = Open.Discard
-                    unticked > 0 -> open = Open.Finish(unticked)
-                    else -> finish()
-                }
+                if (sets.isNotEmpty() && sets.all { it.done }) finish() else open = Open.Finish
             })
         },
     ) {
@@ -119,16 +133,15 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
             },
             onDismiss = { open = null },
         )
-        is Open.Finish -> FinishDialog(shown.untickedSets, onFinish = ::finish, onDismiss = { open = null })
-        Open.Discard -> DiscardDialog(
-            onDiscard = {
-                open = null
-                leaving = true
-                vm.discard()
-                onFinished()
-            },
-            onDismiss = { open = null },
-        )
+        Open.Finish -> {
+            val sets = workout.exercises.flatMap { it.sets }
+            if (sets.any { it.done }) {
+                FinishDialog(sets.count { !it.done }, onFinish = ::finish, onDismiss = { open = null })
+            } else {
+                // A tick can still be on its way, so the view model looks again before it deletes.
+                DiscardDialog(onDiscard = { leave(vm::discard) }, onDismiss = { open = null })
+            }
+        }
     }
 }
 
@@ -151,8 +164,8 @@ private fun WorkoutList(
     LaunchedEffect(Unit) { if (startAt > 0) list.scrollToItem(startAt, -underAwningPx) }
 
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = BOTTOM_PADDING.dp)) {
-        item { PierScene("Next rest", restText(current?.restSec ?: DEFAULT_REST_SEC)) }
-        item { WorkoutHud(workout.startedAtMs, workout.volumeKg, workout.doneSets, workout.totalSets, workout.xp) }
+        item("pier") { PierScene("Next rest", restText(current?.restSec ?: DEFAULT_REST_SEC)) }
+        item("numbers") { WorkoutHud(workout.startedAtMs, workout.volumeKg, workout.doneSets, workout.totalSets, workout.xp) }
         items(parts, key = { it.key }) { part ->
             when (part) {
                 is ListPart.Waiting -> UpNext(part.blocks) { opened += it.workoutExerciseId }
@@ -172,7 +185,7 @@ private fun WorkoutList(
                 }
             }
         }
-        item {
+        item("add exercise") {
             Box(Modifier.artColumn().padding(start = 16.dp, top = 18.dp, end = 16.dp)) {
                 PixelButton("+ Add exercise", { onPickExercise(null) }, Modifier.fillMaxWidth())
             }

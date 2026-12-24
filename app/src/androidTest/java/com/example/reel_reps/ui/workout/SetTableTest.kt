@@ -65,14 +65,13 @@ class SetTableTest {
     fun aFreshTickUncoversTheRowFromTheRight() {
         show()
         done = true
-        compose.mainClock.advanceTimeByFrame()
+        // Three frames for the row to notice, then once in the middle of every step of 75 ms.
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
         assertEquals(filled(0), quarters())
-        val seen = mutableListOf(quarters())
-        repeat(30) {
-            compose.mainClock.advanceTimeByFrame()
-            quarters().let { if (it != seen.last()) seen += it }
+        for (count in 1..4) {
+            compose.mainClock.advanceTimeBy(80)
+            assertEquals(filled(count), quarters())
         }
-        assertEquals((0..4).map(::filled), seen)
     }
 
     @Test

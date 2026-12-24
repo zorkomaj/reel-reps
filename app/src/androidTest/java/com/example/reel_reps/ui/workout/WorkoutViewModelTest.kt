@@ -639,6 +639,18 @@ class WorkoutViewModelTest {
     }
 
     @Test
+    fun discardKeepsAWorkoutWithATickedSet() = runTest {
+        val bench = exercise("Bench")
+        val viewModel = startedWith(bench)
+        val set = viewModel.awaitWorkout().rows().first()
+        viewModel.edit(set.id, 45.0, 10, null)
+        viewModel.tick(set.id)
+        viewModel.discard()
+        writes.addAndAwait {}
+        assertEquals(NOW, storedSet(set.id)?.doneAtMs)
+    }
+
+    @Test
     fun factoryUsesTheGivenContainerAndClock() = runTest {
         targetContext().deleteDatabase(TEST_DB)
         val container = AppContainer(targetContext(), TEST_DB)

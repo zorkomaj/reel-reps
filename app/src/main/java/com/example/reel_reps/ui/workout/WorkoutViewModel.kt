@@ -134,7 +134,16 @@ class WorkoutViewModel(
         return writes.addAndAwait { finishInProgress(now) }
     }
 
-    fun discard() = writeToWorkout { workouts.discard(it.workout.id) }
+    /**
+     * Deletes the workout in its turn, like [finish]. False if a set is ticked by then: nothing is
+     * deleted, because a logged set is never thrown away with a workout that looked empty.
+     */
+    suspend fun discard(): Boolean = writes.addAndAwait {
+        val workout = inProgress()
+        val empty = workout == null || workout.exercises.all { exercise -> exercise.sets.all { it.doneAtMs == null } }
+        if (empty && workout != null) workouts.discard(workout.workout.id)
+        empty
+    }
 
     private suspend fun finishInProgress(nowMs: Long): FinishResult {
         val workout = inProgress() ?: return FinishResult.NothingDone

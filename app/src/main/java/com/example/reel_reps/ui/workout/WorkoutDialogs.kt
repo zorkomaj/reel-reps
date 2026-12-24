@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,8 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -114,35 +121,40 @@ fun SettingsDialog(initial: String, onSave: (String) -> Unit, onDismiss: () -> U
                 Column(Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 20.dp)) {
                     PixelText("Machine settings", PixelType.m, Modifier.semantics { heading() })
                     // The one place where the kit's PixelText cannot be used: it does not take input.
-                    BasicTextField(
-                        value = value,
-                        onValueChange = { if (it.text.length <= MAX_SETTINGS_LENGTH) value = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp)
-                            .height(48.dp)
-                            .focusRequester(focus)
-                            .semantics { contentDescription = "Machine settings" },
-                        textStyle = PixelType.s,
-                        singleLine = true,
-                        cursorBrush = SolidColor(Pal.ink),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(onDone = { save() }),
-                        decorationBox = { field ->
-                            Box(
-                                Modifier
-                                    .drawBehind {
-                                        drawRect(Pal.sand)
-                                        numberFrame(marked = false)
-                                    }
-                                    .padding(start = 10.dp, top = 4.dp, end = 10.dp),
-                                contentAlignment = Alignment.CenterStart,
-                            ) { field() }
-                        },
-                    )
+                    KitTextInput {
+                        BasicTextField(
+                            value = value,
+                            onValueChange = {
+                                // A longer note from elsewhere can still be made shorter.
+                                if (it.text.length <= maxOf(MAX_SETTINGS_LENGTH, value.text.length)) value = it
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
+                                .height(48.dp)
+                                .focusRequester(focus)
+                                .semantics { contentDescription = "Machine settings" },
+                            textStyle = PixelType.s,
+                            singleLine = true,
+                            cursorBrush = SolidColor(Pal.ink),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { save() }),
+                            decorationBox = { field ->
+                                Box(
+                                    Modifier
+                                        .drawBehind {
+                                            drawRect(Pal.sand)
+                                            numberFrame(marked = false)
+                                        }
+                                        .padding(start = 10.dp, top = 4.dp, end = 10.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) { field() }
+                            },
+                        )
+                    }
                     Row(
                         Modifier.fillMaxWidth().padding(top = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -154,4 +166,29 @@ fun SettingsDialog(initial: String, onSave: (String) -> Unit, onDismiss: () -> U
             }
         }
     }
+}
+
+/**
+ * The kit's colours for selected text, the cursor's handle and the ends of a selection, whose shape is
+ * the system's. The system's copy and paste menu stays away: one line about a machine needs none.
+ */
+@Composable
+private fun KitTextInput(content: @Composable () -> Unit) = CompositionLocalProvider(
+    LocalTextSelectionColors provides TextSelectionColors(handleColor = Pal.ink, backgroundColor = Pal.yellow),
+    LocalTextToolbar provides NoTextToolbar,
+    content = content,
+)
+
+private object NoTextToolbar : TextToolbar {
+    override val status = TextToolbarStatus.Hidden
+
+    override fun showMenu(
+        rect: Rect,
+        onCopyRequested: (() -> Unit)?,
+        onPasteRequested: (() -> Unit)?,
+        onCutRequested: (() -> Unit)?,
+        onSelectAllRequested: (() -> Unit)?,
+    ) = Unit
+
+    override fun hide() = Unit
 }

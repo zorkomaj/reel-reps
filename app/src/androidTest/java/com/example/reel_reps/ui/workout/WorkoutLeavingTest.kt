@@ -1,0 +1,242 @@
+package com.example.reel_reps.ui.workout
+
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isOn
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextRange
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.reel_reps.core.library.MuscleGroup
+import com.example.reel_reps.core.logging.SetKind
+import com.example.reel_reps.data.ExerciseRepository
+import com.example.reel_reps.data.NOW
+import com.example.reel_reps.data.WorkoutRepository
+import com.example.reel_reps.data.WriteQueue
+import com.example.reel_reps.data.db.AppDatabase
+import com.example.reel_reps.data.inMemoryDatabase
+import com.example.reel_reps.ui.pixel.Pal
+import com.example.reel_reps.ui.pixel.PixelGridProvider
+import com.example.reel_reps.ui.pixel.PixelOverlayHost
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/** Ways out of a workout, on a write queue that the test can hold up. One exercise with three sets. */
+class WorkoutLeavingTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private lateinit var db: AppDatabase
+    private lateinit var workouts: WorkoutRepository
+    private lateinit var exercises: ExerciseRepository
+    private lateinit var writeScope: CoroutineScope
+    private lateinit var writes: WriteQueue
+    private lateinit var exerciseId: String
+    private val store = ViewModelStore()
+    private lateinit var viewModel: WorkoutViewModel
+
+    @Volatile
+    private var timesLeft = 0
+
+    @Before
+    fun setUp() {
+        db = inMemoryDatabase()
+        workouts = WorkoutRepository(db)
+        exercises = ExerciseRepository(db)
+        writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        writes = WriteQueue(writeScope)
+        runBlocking {
+            exerciseId = exercises.createCustom("Bench", MuscleGroup.CHEST, SetKind.WEIGHT_REPS)
+            val entryId = workouts.addExercise(workouts.start(null, "Today", NOW), exerciseId, NOW)
+            for (set in workouts.observeInProgress().first()!!.exercises.single { it.entry.id == entryId }.sets) {
+                workouts.updateSet(set.id, 45.0, 10, null)
+            }
+        }
+    }
+
+    @After
+    fun tearDown() {
+        val job = viewModel.viewModelScope.coroutineContext.job
+        store.clear()
+        // A query still running when the database closes would crash the test process.
+        runBlocking {
+            job.join()
+            writeScope.coroutineContext.job.cancelAndJoin()
+        }
+        db.close()
+    }
+
+    private fun show() {
+        val factory = viewModelFactory { initializer { WorkoutViewModel(workouts, exercises, writes) { NOW + 1 } } }
+        viewModel = ViewModelProvider(store, factory)[WorkoutViewModel::class.java]
+        compose.setContent {
+            PixelGridProvider {
+                PixelOverlayHost { WorkoutScreen(viewModel, onPickExercise = {}, onFinished = { timesLeft++ }) }
+            }
+        }
+        waitFor(tick("1"))
+    }
+
+    private fun tick(set: String) = isToggleable() and hasContentDescription("Set $set done")
+
+    private fun waitFor(matcher: SemanticsMatcher) =
+        waitUntil { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun waitUntil(condition: () -> Boolean) = compose.waitUntil(20_000, condition)
+
+    private fun button(text: String) = compose.onNode(hasText(text) and hasClickAction())
+
+    /** Nothing asked for from now on is written until the returned gate is completed. */
+    private fun holdWrites() = CompletableDeferred<Unit>().also { gate -> writes.add { gate.await() } }
+
+    private fun storedDoneSets() = runBlocking {
+        workouts.observeInProgress().first()?.exercises?.flatMap { it.sets }?.count { it.doneAtMs != null }
+    }
+
+    @Test
+    fun theQuestionFollowsATickThatComesLate() {
+        show()
+        val gate = holdWrites()
+        compose.onNode(tick("1")).performClick()
+        button("Finish").performClick()
+        button("Discard").assertIsDisplayed()
+        gate.complete(Unit)
+        waitFor(hasText("2 sets are not ticked and will be dropped."))
+        button("Discard").assertDoesNotExist()
+        compose.onNodeWithText("Finish workout?").assertIsDisplayed()
+    }
+
+    @Test
+    fun discardNeverTakesASetTickedJustBefore() {
+        show()
+        val gate = holdWrites()
+        compose.onNode(tick("1")).performClick()
+        button("Finish").performClick()
+        button("Discard").performClick()
+        gate.complete(Unit)
+        waitFor(hasText("2 sets are not ticked and will be dropped."))
+        assertEquals(1, storedDoneSets())
+        assertEquals(0, timesLeft)
+        button("Finish").performClick()
+        waitUntil { timesLeft == 1 }
+    }
+
+    @Test
+    fun discardWithNothingTickedLeaves() {
+        show()
+        button("Finish").performClick()
+        button("Discard").performClick()
+        waitUntil { timesLeft == 1 }
+        assertEquals(null, storedDoneSets())
+    }
+
+    @Test
+    fun finishDoesNotAskWhenEverySetIsTicked() {
+        show()
+        for (set in listOf("1", "2", "3")) {
+            compose.onNode(tick(set)).performClick()
+            waitFor(tick(set) and isOn())
+        }
+        button("Finish").performClick()
+        waitUntil { timesLeft == 1 }
+        assertEquals(null, storedDoneSets())
+    }
+
+    @Test
+    fun twoConfirmsInOneFrameLeaveOnce() {
+        show()
+        compose.onNode(tick("1")).performClick()
+        waitFor(tick("1") and isOn())
+        button("Finish").performClick()
+        val confirm = button("Finish").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread {
+            confirm()
+            confirm()
+        }
+        waitUntil { timesLeft > 0 }
+        // Both calls would have gone through the queue by the time this has.
+        runBlocking { writes.addAndAwait {} }
+        compose.waitForIdle()
+        assertEquals(1, timesLeft)
+    }
+
+    @Test
+    fun aFailedFinishStaysOnTheScreen() {
+        show()
+        compose.onNode(tick("1")).performClick()
+        waitFor(tick("1") and isOn())
+        runBlocking { writeScope.coroutineContext.job.cancelAndJoin() } // Every write fails from here.
+        repeat(2) {
+            button("Finish").performClick()
+            button("Finish").performClick()
+            waitUntil { compose.onAllNodes(hasText("Finish workout?")).fetchSemanticsNodes().isEmpty() }
+            compose.waitForIdle()
+        }
+        assertEquals(0, timesLeft)
+        compose.onNode(tick("1") and isOn()).assertIsDisplayed()
+    }
+
+    @Test
+    fun aLongSettingsNoteCanBeShortened() {
+        runBlocking { exercises.setSettingsNote(exerciseId, "x".repeat(60)) }
+        show()
+        compose.onNodeWithText("x".repeat(60)).performClick()
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextReplacement("x".repeat(50))
+        field.assertTextEquals("x".repeat(50))
+        field.performTextReplacement("x".repeat(51))
+        field.assertTextEquals("x".repeat(50))
+        field.performTextReplacement("x".repeat(40))
+        field.performTextReplacement("x".repeat(41))
+        field.assertTextEquals("x".repeat(40))
+    }
+
+    @Test
+    fun selectedSettingsTextLiesOnTheKitsYellow() {
+        runBlocking { exercises.setSettingsNote(exerciseId, "Seat 4") }
+        show()
+        compose.onNodeWithText("Seat 4").performClick()
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInputSelection(TextRange(0, 6))
+        compose.waitForIdle()
+        val bounds = field.fetchSemanticsNode().boundsInWindow
+        // Not captureToImage(): copying the window fails while the keyboard comes up.
+        waitUntil {
+            val screen = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return@waitUntil false
+            var yellow = 0
+            for (y in bounds.top.toInt() until bounds.bottom.toInt()) {
+                for (x in bounds.left.toInt() until bounds.right.toInt()) {
+                    if (screen.getPixel(x, y) == Pal.yellow.toArgb()) yellow++
+                }
+            }
+            yellow > 100
+        }
+    }
+}
