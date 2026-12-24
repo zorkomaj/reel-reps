@@ -33,3 +33,10 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# AI assistant working files (local only)
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.worktrees/
+docs/
