@@ -3,6 +3,7 @@ package com.example.reel_reps
 import android.content.Context
 import androidx.room.Room
 import com.example.reel_reps.core.library.LibraryJson
+import com.example.reel_reps.data.BackupManager
 import com.example.reel_reps.data.ExerciseRepository
 import com.example.reel_reps.data.HevyImporter
 import com.example.reel_reps.data.LibrarySeeder
@@ -43,6 +44,7 @@ class AppContainer(context: Context, databaseName: String = DATABASE_NAME) {
     }
 
     val hevyImporter by lazy { HevyImporter(database, workoutWrites) { hevyAliases } }
+    val backupManager by lazy { BackupManager(database, workoutWrites, System::currentTimeMillis) }
 
     companion object {
         /** The owner's own data. */

@@ -47,6 +47,15 @@ interface ExerciseDao {
 
     @Query("UPDATE exercise SET restSec = :seconds WHERE id = :id")
     suspend fun setRestSec(id: String, seconds: Int)
+
+    @Query("UPDATE exercise SET settingsNote = :note, restSec = :restSec, archived = :archived WHERE id = :id")
+    suspend fun setSettings(id: String, note: String, restSec: Int, archived: Boolean)
+
+    @Query("UPDATE exercise SET settingsNote = '', restSec = $DEFAULT_REST_SEC, archived = 0")
+    suspend fun resetSettings()
+
+    @Query("DELETE FROM exercise WHERE isCustom = 1")
+    suspend fun deleteCustom()
 }
 
 @Dao
@@ -54,6 +63,9 @@ interface RoutineDao {
     @Transaction
     @Query("SELECT * FROM routine ORDER BY position, id")
     fun observeAll(): Flow<List<RoutineWithExercises>>
+
+    @Query("SELECT * FROM routine ORDER BY position, id")
+    suspend fun all(): List<RoutineEntity>
 
     @Query("SELECT * FROM routine WHERE id = :id")
     suspend fun get(id: Long): RoutineEntity?
@@ -78,6 +90,9 @@ interface RoutineDao {
 
     @Query("DELETE FROM routine WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM routine")
+    suspend fun deleteAll()
 
     @Query("DELETE FROM routine_exercise WHERE routineId = :routineId")
     suspend fun deleteExercises(routineId: Long)
@@ -136,6 +151,9 @@ interface WorkoutDao {
 
     @Query("DELETE FROM workout WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM workout")
+    suspend fun deleteAll()
 
     @Query("SELECT * FROM workout_exercise WHERE id = :id")
     suspend fun getExercise(id: Long): WorkoutExerciseEntity?
@@ -246,6 +264,9 @@ interface MeasurementDao {
     @Query("SELECT * FROM measurement WHERE metric = :metric ORDER BY atMs DESC")
     fun observe(metric: String): Flow<List<MeasurementEntity>>
 
+    @Query("SELECT * FROM measurement ORDER BY atMs, metric")
+    suspend fun all(): List<MeasurementEntity>
+
     // Not @Upsert, which would look for the existing row by id instead of by time and metric.
     @Query(
         "INSERT INTO measurement (atMs, metric, value) VALUES (:atMs, :metric, :value) " +
@@ -255,12 +276,18 @@ interface MeasurementDao {
 
     @Query("DELETE FROM measurement WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM measurement")
+    suspend fun deleteAll()
 }
 
 @Dao
 interface MetaDao {
     @Query("SELECT value FROM meta WHERE `key` = :key")
     suspend fun get(key: String): String?
+
+    @Query("SELECT * FROM meta ORDER BY `key`")
+    suspend fun all(): List<MetaEntity>
 
     @Upsert
     suspend fun put(meta: MetaEntity)
