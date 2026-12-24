@@ -2,6 +2,7 @@ package com.example.reel_reps.ui.pixel
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import com.example.reel_reps.ui.today.IslandArt
 import com.example.reel_reps.ui.workout.PierArt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -126,7 +127,7 @@ class SpriteArtTest {
             Icon.push to (12 to 9), Icon.pull to (12 to 9), Icon.legs to (12 to 9), Icon.blank to (10 to 9),
             Icon.lure to (13 to 10), Icon.boot to (11 to 8), Icon.bucket to (12 to 9), Icon.bell to (10 to 4),
             Icon.pin to (8 to 8), Icon.tick to (12 to 9), Icon.back to (11 to 7),
-            Icon.lock to (8 to 8), Icon.clock to (9 to 9),
+            Icon.lock to (8 to 8), Icon.clock to (9 to 9), Icon.gear to (11 to 11),
         )
         assertEquals(Icon.entries.toSet(), sizes.keys)
         for ((icon, size) in sizes) {
@@ -184,6 +185,15 @@ class SpriteArtTest {
         for (y in 0 until plain.height) for (x in 0 until plain.width) assertEquals(plain[x, y], wide[x + 5, y])
         assertEquals("nothing is left open", wide.width * wide.height, filled(wide))
         assertPixel(Pal.tan, wide, 215, 53)
+    }
+
+    /** The hash is of the canvas that the mockup itself draws in a browser. */
+    @Test
+    fun islandMatchesTheMockupsOwnDrawing() {
+        val island = IslandArt.map
+        assertEquals(198, island.width)
+        assertEquals(196, island.height)
+        assertEquals("9e461291", hash(island))
     }
 
     @Test

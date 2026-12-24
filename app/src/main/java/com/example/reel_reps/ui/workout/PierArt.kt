@@ -7,6 +7,7 @@ import com.example.reel_reps.ui.pixel.PixelGrid
 import com.example.reel_reps.ui.pixel.PixelIcons
 import com.example.reel_reps.ui.pixel.PixelMap
 import com.example.reel_reps.ui.pixel.PixelPainter
+import com.example.reel_reps.ui.pixel.noise
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.sin
@@ -186,13 +187,4 @@ object PierArt {
 
     /** Quarter seconds: everything but the clouds moves on this beat. */
     private fun quarter(seconds: Double): Int = floor(seconds * 4).toInt()
-
-    /** The mockup's `rnd`: always the same number from 0 to 1 for the same [n]. */
-    private fun noise(n: Int): Double {
-        var x = (n xor 61 xor (n ushr 16)) * 9
-        x = x xor (x ushr 4)
-        x *= 0x27d4eb2d
-        x = x xor (x ushr 15)
-        return x.toUInt().toDouble() / 4294967296.0
-    }
 }

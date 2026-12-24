@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
@@ -256,7 +257,10 @@ class DemoModeTest {
 
     /** The centre button counts too: it carries the same selected state as the four tabs. */
     private fun selectedDestinations(): List<String> =
-        texts(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        texts(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true) and !isRoutineSlot)
+
+    /** Today's chosen routine is selected as well, but it is no destination. */
+    private val isRoutineSlot = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
 
     private fun texts(matcher: SemanticsMatcher): List<String> =
         compose.onAllNodes(matcher).fetchSemanticsNodes()

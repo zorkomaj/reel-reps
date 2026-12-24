@@ -253,6 +253,23 @@ enum class Icon(grid: String) {
         .wwwwwww.
         ..wwwww..
         """,
+    ),
+
+    /** Not in the mockup: the way to the Back room, drawn like its other icons. */
+    gear(
+        """
+        ....sss....
+        .ss.sss.sS.
+        .sssssssSS.
+        ..sssssSS..
+        ssss...SSSS
+        ssss...SSSS
+        sssS...SSSS
+        ..ssSSSSS..
+        .sssSSSSSZ.
+        .sS.SSS.SZ.
+        ....SSZ....
+        """,
     );
 
     internal val rows: List<String> = grid.trimIndent().lines()

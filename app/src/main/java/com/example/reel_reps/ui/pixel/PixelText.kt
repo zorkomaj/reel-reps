@@ -7,6 +7,7 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.constrainHeight
 
 /**
@@ -15,7 +16,13 @@ import androidx.compose.ui.unit.constrainHeight
  * takes away, which would push the awning's sign 2 units down.
  */
 @Composable
-fun PixelText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+fun PixelText(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+) {
     val metrics = LocalPixelMetrics.current
     BasicText(
         text = text,
@@ -29,6 +36,7 @@ fun PixelText(text: String, style: TextStyle, modifier: Modifier = Modifier, max
             }
         },
         style = style,
+        overflow = overflow,
         maxLines = maxLines,
     )
 }

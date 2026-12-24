@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,10 +35,15 @@ import com.example.reel_reps.ui.pixel.BottomBar
 import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.pixel.WorkoutStatus
+import com.example.reel_reps.ui.today.TodayScreen
+import com.example.reel_reps.ui.today.TodayViewModel
 import com.example.reel_reps.ui.workout.WorkoutScreen
 import com.example.reel_reps.ui.workout.WorkoutViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable private data object TodayRoute
@@ -79,6 +85,22 @@ fun AppShell(container: AppContainer, openAt: Dest = Dest.TODAY) {
 
 @Composable
 private fun Screens(container: AppContainer, navController: NavHostController) {
+    // Both belong to the activity: Today keeps its choice when it is left, and starts its workout
+    // through the very view model that the workout screen shows.
+    val today: TodayViewModel = viewModel(factory = TodayViewModel.factory(container))
+    val workout: WorkoutViewModel =
+        viewModel(factory = WorkoutViewModel.factory(container, System::currentTimeMillis))
+    val scope = rememberCoroutineScope()
+
+    fun startWorkout(routineId: Long?) {
+        workout.start(routineId, today.titleFor(routineId))
+        // The workout screen opens on the workout, not on "No workout in progress" just before it.
+        scope.launch(Dispatchers.Main) {
+            workout.state.first { it != null }
+            navController.open(Dest.WORKOUT)
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = TodayRoute,
@@ -90,11 +112,18 @@ private fun Screens(container: AppContainer, navController: NavHostController) {
         predictivePopEnterTransition = { EnterTransition.None },
         predictivePopExitTransition = { ExitTransition.None },
     ) {
-        composable<TodayRoute> { ScreenFrame("Today", AwningStripe.Today) }
+        composable<TodayRoute> {
+            TodayScreen(
+                vm = today,
+                onStart = ::startWorkout,
+                onOpenWorkout = { navController.open(Dest.WORKOUT) },
+                onOpenBackRoom = {}, // TODO: the Back room is built on another branch; open it here.
+            )
+        }
         composable<JournalRoute> { ClosedKioskScreen("Journal", AwningStripe.Journal) }
         composable<WorkoutRoute> {
             WorkoutScreen(
-                vm = viewModel(factory = WorkoutViewModel.factory(container, System::currentTimeMillis)),
+                vm = workout,
                 onPickExercise = {}, // There is no exercise picker yet.
                 onFinished = { navController.open(Dest.TODAY) },
             )

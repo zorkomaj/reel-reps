@@ -30,7 +30,7 @@ import com.example.reel_reps.ui.pixel.artColumn
 import com.example.reel_reps.ui.pixel.insetFrame
 
 /** The mockup pairs chest with push and triceps with pull; the rest follow the routines' icons. */
-private val MuscleGroup.icon: Icon
+internal val MuscleGroup.icon: Icon
     get() = when (this) {
         MuscleGroup.CHEST, MuscleGroup.SHOULDERS -> Icon.push
         MuscleGroup.BACK, MuscleGroup.ARMS -> Icon.pull
