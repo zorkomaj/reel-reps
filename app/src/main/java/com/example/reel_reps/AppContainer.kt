@@ -7,6 +7,7 @@ import com.example.reel_reps.data.LibrarySeeder
 import com.example.reel_reps.data.MeasurementRepository
 import com.example.reel_reps.data.RoutineRepository
 import com.example.reel_reps.data.WorkoutRepository
+import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.AppDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,9 @@ class AppContainer(context: Context, databaseName: String = DATABASE_NAME) {
 
     /** Work that lives as long as the process, off the main thread: writes outlive their screen. */
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Every change to the workout in progress goes through this one queue, so that order is kept. */
+    val workoutWrites by lazy { WriteQueue(applicationScope) }
 
     val exercises by lazy { ExerciseRepository(database) }
     val routines by lazy { RoutineRepository(database) }

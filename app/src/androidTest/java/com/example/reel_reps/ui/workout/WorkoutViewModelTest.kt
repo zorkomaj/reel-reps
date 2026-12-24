@@ -2,6 +2,7 @@ package com.example.reel_reps.ui.workout
 
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,6 +17,7 @@ import com.example.reel_reps.data.ExerciseRepository
 import com.example.reel_reps.data.NOW
 import com.example.reel_reps.data.RoutineRepository
 import com.example.reel_reps.data.WorkoutRepository
+import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.AppDatabase
 import com.example.reel_reps.data.db.WorkoutStatus
 import com.example.reel_reps.data.inMemoryDatabase
@@ -23,13 +25,20 @@ import com.example.reel_reps.data.logExercise
 import com.example.reel_reps.data.logSession
 import com.example.reel_reps.data.setsOf
 import com.example.reel_reps.data.targetContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -50,7 +59,9 @@ class WorkoutViewModelTest {
     private lateinit var routines: RoutineRepository
     private lateinit var exercises: ExerciseRepository
     private lateinit var writeScope: CoroutineScope
+    private lateinit var writes: WriteQueue
     private val stores = mutableListOf<ViewModelStore>()
+    private val viewModelJobs = mutableListOf<Job>()
 
     @Volatile
     private var now = NOW
@@ -62,12 +73,17 @@ class WorkoutViewModelTest {
         routines = RoutineRepository(db)
         exercises = ExerciseRepository(db)
         writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        writes = WriteQueue(writeScope)
     }
 
     @After
     fun tearDown() {
         stores.forEach { it.clear() }
-        runBlocking { writeScope.coroutineContext.job.cancelAndJoin() }
+        // A query still running when the database closes would crash the test process.
+        runBlocking {
+            viewModelJobs.joinAll()
+            writeScope.coroutineContext.job.cancelAndJoin()
+        }
         db.close()
     }
 
@@ -393,6 +409,129 @@ class WorkoutViewModelTest {
         assertEquals(45.0 to 10, stored.weightKg to stored.reps)
     }
 
+    /** What the owner touches after Finish, before the screen has gone, must not reach logged rows. */
+    @Test
+    fun writesQueuedBehindAFinishChangeNothing() = runTest {
+        val bench = exercise("Bench")
+        exercises.setSettingsNote(bench, "Seat 4")
+        val lateWrites = listOf<WorkoutViewModel.(setId: Long, entryId: Long) -> Unit>(
+            { setId, _ -> untick(setId) },
+            { setId, _ -> edit(setId, null, null, null) },
+            { setId, _ -> edit(setId, 99.0, 9, null) },
+            { setId, _ -> toggleWarmup(setId) },
+            { setId, _ -> removeSet(setId) },
+            { _, entryId -> removeExercise(entryId) },
+            { _, entryId -> setNote(entryId, "late") },
+            { _, entryId -> addSet(entryId) },
+            { _, entryId -> swap(entryId, bench) },
+            { _, _ -> setSettingsNote(bench, "late") },
+        )
+        val viewModel = viewModel()
+        lateWrites.forEachIndexed { index, lateWrite ->
+            val id = workouts.start(null, "Today", NOW)
+            val entryId = workouts.addExercise(id, bench, NOW)
+            val setId = workouts.setsOf(id, entryId).first().id
+            viewModel.edit(setId, 45.0, 10, null)
+            viewModel.tick(setId)
+            assertEquals(FinishResult.Finished(1), viewModel.finish())
+            val finished = workouts.get(id)
+
+            viewModel.lateWrite(setId, entryId)
+            viewModel.finish() // waits for the late write
+
+            assertEquals("late write $index", finished, workouts.get(id))
+        }
+    }
+
+    /** The same with a new workout in progress: a row of the old one is still out of reach. */
+    @Test
+    fun aNewWorkoutDoesNotOpenTheRowsOfTheLastOne() = runTest {
+        val bench = exercise("Bench")
+        val viewModel = startedWith(bench)
+        val state = viewModel.awaitWorkout()
+        val setId = state.rows().first().id
+        val entryId = state.exercises.single().workoutExerciseId
+        viewModel.edit(setId, 45.0, 10, null)
+        viewModel.tick(setId)
+        assertEquals(FinishResult.Finished(1), viewModel.finish())
+        val finished = workouts.get(state.workoutId)
+
+        viewModel.start(null, "Next")
+        viewModel.untick(setId)
+        viewModel.addSet(entryId)
+        viewModel.swap(entryId, exercise("Squat"))
+        viewModel.removeExercise(entryId)
+        viewModel.finish() // waits for all of them
+
+        assertEquals(finished, workouts.get(state.workoutId))
+    }
+
+    @Test
+    fun aWriteAfterTheViewModelIsClearedIsStillWritten() = runTest {
+        val store = ViewModelStore()
+        val id = workouts.start(null, "Today", NOW)
+        val entryId = workouts.addExercise(id, exercise("Bench"), NOW)
+        val setId = workouts.setsOf(id, entryId).first().id
+        val viewModel = viewModel(store)
+        store.clear()
+
+        viewModel.edit(setId, 45.0, 10, null)
+        viewModel.tick(setId)
+
+        val finished = withContext(Dispatchers.Default) { withTimeout(10_000) { viewModel.finish() } }
+        assertEquals(FinishResult.Finished(1), finished)
+        assertEquals(listOf(setId), workouts.setsOf(id, entryId).map { it.id })
+    }
+
+    @Test
+    fun writesFromTwoViewModelsKeepTheirOrder() = runTest {
+        val first = startedWith(exercise("Bench"))
+        val second = viewModel()
+        val state = first.awaitWorkout()
+        val setId = state.rows().first().id
+
+        // Enough work to keep a queue of the first one's own busy while the second finishes.
+        repeat(50) { first.edit(setId, it.toDouble(), 10, null) }
+        first.tick(setId)
+
+        assertEquals(FinishResult.Finished(1), second.finish())
+        val kept = workouts.get(state.workoutId)!!.exercises.single().sets.single()
+        assertEquals(setId to 49.0, kept.id to kept.weightKg)
+    }
+
+    @Test
+    fun aCancelledOrFailedWriteDoesNotStopTheNextTick() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val set = viewModel.awaitWorkout().rows().first()
+        viewModel.edit(set.id, 45.0, 10, null)
+
+        writes.add { throw CancellationException("only this write") }
+        writes.add { error("only this write") }
+        viewModel.tick(set.id)
+
+        viewModel.await { it.doneSets == 1 }
+    }
+
+    /** It cannot happen while the app lives, but waiting for ever would hide it if it did. */
+    @Test
+    fun finishFailsWhenTheQueueHasStopped() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val blocked = CompletableDeferred<Unit>()
+        writes.add {
+            blocked.complete(Unit)
+            awaitCancellation()
+        }
+        blocked.await()
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { runCatching { viewModel.finish() } }
+
+        writeScope.coroutineContext.job.cancelAndJoin()
+
+        val waited = withContext(Dispatchers.Default) { withTimeout(10_000) { waiting.await() } }
+        assertTrue("$waited", waited.exceptionOrNull().let { it is IllegalStateException && it !is CancellationException })
+        val late = runCatching { viewModel.finish() }.exceptionOrNull()
+        assertTrue("$late", late is IllegalStateException && late !is CancellationException)
+    }
+
     @Test
     fun previousFollowsChangesToFinishedWorkouts() = runTest {
         val bench = exercise("Bench")
@@ -504,14 +643,17 @@ class WorkoutViewModelTest {
         targetContext().deleteDatabase(TEST_DB)
         val container = AppContainer(targetContext(), TEST_DB)
         val store = ViewModelStore()
+        var job: Job? = null
         try {
             val viewModel = ViewModelProvider(store, WorkoutViewModel.factory(container) { NOW + 3 })[WorkoutViewModel::class.java]
+            job = viewModel.viewModelScope.coroutineContext.job
             assertNull(container.workouts.observeInProgress().first())
             viewModel.start(null, "Today")
             assertEquals(NOW + 3, viewModel.awaitWorkout().startedAtMs)
             assertNotNull(container.workouts.observeInProgress().first())
         } finally {
             store.clear()
+            job?.join()
             container.applicationScope.coroutineContext.job.cancelAndJoin()
             container.database.close()
             targetContext().deleteDatabase(TEST_DB)
@@ -521,9 +663,10 @@ class WorkoutViewModelTest {
     private fun viewModel(store: ViewModelStore = ViewModelStore()): WorkoutViewModel {
         stores += store
         val factory = viewModelFactory {
-            initializer { WorkoutViewModel(workouts, exercises, writeScope) { now } }
+            initializer { WorkoutViewModel(workouts, exercises, writes) { now } }
         }
         return ViewModelProvider(store, factory)[WorkoutViewModel::class.java]
+            .also { viewModelJobs += it.viewModelScope.coroutineContext.job }
     }
 
     /** A view model on a workout in progress with one exercise. */
