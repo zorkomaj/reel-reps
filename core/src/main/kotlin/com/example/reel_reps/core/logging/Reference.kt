@@ -8,27 +8,30 @@ object Reference {
     private const val DAY_MS = 86_400_000L
 
     /**
-     * The best set with this number in the recent sessions. If none of them has that number, the best
-     * of their last sets. Null when there is nothing recent. [setNumber] is 1-based among NORMAL sets.
+     * The best set with this number in the last [SESSIONS] recent sessions that have a NORMAL set. If
+     * none of them has that number, the best of their last sets. Null when there is nothing recent.
+     * [setNumber] is 1-based among NORMAL sets.
      */
     fun referenceFor(setNumber: Int, history: List<Session>, nowMs: Long): SetPerf? {
-        val sessions = recent(history, nowMs)
+        val sessions = recentSets(SetType.NORMAL, history, nowMs)
+            .take(SESSIONS)
             .asReversed() // earliest first, so that maxBy gives ties to the earliest
-            .map { session -> session.sets.filter { it.type == SetType.NORMAL }.map { it.perf } }
         val candidates = sessions.mapNotNull { it.getOrNull(setNumber - 1) }
-            .ifEmpty { sessions.mapNotNull { it.lastOrNull() } }
+            .ifEmpty { sessions.map { it.last() } }
         return candidates.maxByOrNull(Scoring::score)
     }
 
-    /** The last warm-up of the most recent session that has one, within the same window. */
+    /** The last warm-up of the most recent session that has one, within [MAX_AGE_DAYS]. */
     fun warmupReference(history: List<Session>, nowMs: Long): SetPerf? =
-        recent(history, nowMs).firstNotNullOfOrNull { session ->
-            session.sets.lastOrNull { it.type == SetType.WARMUP }?.perf
-        }
+        recentSets(SetType.WARMUP, history, nowMs).firstOrNull()?.last()
 
-    /** Newest first. The workout id only settles equal end times, so that input order never matters. */
-    private fun recent(history: List<Session>, nowMs: Long): List<Session> =
+    /**
+     * The sets of one type per session, newest session first, without the sessions that have none.
+     * The workout id only settles equal end times, so that input order never matters.
+     */
+    private fun recentSets(type: SetType, history: List<Session>, nowMs: Long): List<List<SetPerf>> =
         history.filter { nowMs - it.endedAtMs <= MAX_AGE_DAYS * DAY_MS }
             .sortedWith(compareByDescending<Session> { it.endedAtMs }.thenByDescending { it.workoutId })
-            .take(SESSIONS)
+            .map { session -> session.sets.filter { it.type == type }.map { it.perf } }
+            .filter { it.isNotEmpty() }
 }

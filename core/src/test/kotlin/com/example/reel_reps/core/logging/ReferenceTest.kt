@@ -32,7 +32,10 @@ class ReferenceTest {
         )
         assertEquals(wr(45.0, 11), Reference.referenceFor(1, history, now))
         assertEquals(wr(20.0, 5), Reference.warmupReference(history, now))
-        assertNull(Reference.warmupReference(history.drop(1).take(2) + session(1, n(45.0, 10)) + history.last(), now))
+
+        // Sessions without a warm-up do not use up the places: the fourth one still gives its warm-up.
+        val warmupOnlyInFourth = history.drop(1).take(2) + session(1, n(45.0, 10)) + history.last()
+        assertEquals(wr(30.0, 5), Reference.warmupReference(warmupOnlyInFourth, now))
     }
 
     @Test fun ignoresSessionsOlderThan42Days() {
@@ -59,6 +62,16 @@ class ReferenceTest {
         val warmupsOnly = listOf(session(1, w(20.0, 10), w(30.0, 5)))
         assertNull(Reference.referenceFor(1, warmupsOnly, now))
         assertEquals(wr(30.0, 5), Reference.warmupReference(warmupsOnly, now))
+    }
+
+    @Test fun warmupOnlySessionDoesNotTakeAPlace() {
+        val history = listOf(
+            session(1, w(20.0, 10)),
+            session(3, n(45.0, 10)),
+            session(6, n(45.0, 9)),
+            session(9, n(47.5, 10)),
+        )
+        assertEquals(wr(47.5, 10), Reference.referenceFor(1, history, now))
     }
 
     @Test fun fourthSetFallsBackToLastSet() {
