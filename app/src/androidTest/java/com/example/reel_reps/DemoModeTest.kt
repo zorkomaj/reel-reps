@@ -1,14 +1,21 @@
 package com.example.reel_reps
 
+import android.app.ActivityManager
 import android.content.Intent
+import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.example.reel_reps.data.db.WorkoutEntity
 import com.example.reel_reps.data.targetContext
 import java.io.File
@@ -18,6 +25,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -41,9 +49,7 @@ class DemoModeTest {
     fun removeIt() = runBlocking { real.workouts.delete(workoutId) }
 
     private fun launch(demo: String?): ActivityScenario<MainActivity> {
-        val intent = Intent(context, MainActivity::class.java)
-        if (demo != null) intent.putExtra("demo", demo)
-        return ActivityScenario.launch(intent)
+        return ActivityScenario.launch(intent(demo))
     }
 
     private fun waitForCentreButton(description: String) = compose.waitUntil(20_000) {
@@ -55,7 +61,8 @@ class DemoModeTest {
         val before = runBlocking { real.workouts.get(workoutId) }
         val finished = runBlocking { real.workouts.observeFinished().first() }
 
-        launch("today").use {
+        launch("today").use { scenario ->
+            assertWorksOn(DemoMode.DATABASE_NAME, scenario.activity())
             waitForCentreButton("Start workout")
             assertEquals(before, runBlocking { real.workouts.get(workoutId) })
             assertEquals(finished, runBlocking { real.workouts.observeFinished().first() })
@@ -70,8 +77,14 @@ class DemoModeTest {
 
     @Test
     fun aLaunchAfterADemoUsesTheRealDatabase() {
-        launch("today").use { waitForCentreButton("Start workout") }
-        launch(null).use { waitForCentreButton("Workout in progress") }
+        launch("today").use { scenario ->
+            assertWorksOn(DemoMode.DATABASE_NAME, scenario.activity())
+            waitForCentreButton("Start workout")
+        }
+        launch(null).use { scenario ->
+            assertWorksOn(AppContainer.DATABASE_NAME, scenario.activity())
+            waitForCentreButton("Workout in progress")
+        }
     }
 
     @Test
@@ -88,8 +101,13 @@ class DemoModeTest {
         launch("today").use { scenario ->
             waitForCentreButton("Start workout")
             val activity = scenario.activity()
-            scenario.moveToState(Lifecycle.State.CREATED)
-            assertTrue("still alive after being stopped", activity.isFinishing || activity.isDestroyed)
+            // Not moveToState(CREATED): the activity passes that state on its way out, often unseen.
+            context.startActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            waitFor { activity.isDestroyed }
+            assertTrue("still alive after being stopped", activity.isDestroyed)
+            assertEquals("tasks left behind", 0, tasks().size)
         }
     }
 
@@ -105,10 +123,112 @@ class DemoModeTest {
         }
     }
 
+    private fun assertWorksOn(database: String, activity: MainActivity) {
+        compose.waitUntil(20_000) { activity.shownContainer != null }
+        assertEquals(database, activity.shownDatabase())
+    }
+
+    private fun MainActivity.shownDatabase() = shownContainer?.database?.openHelper?.databaseName
+
     private fun ActivityScenario<MainActivity>.activity(): MainActivity {
         lateinit var found: MainActivity
         onActivity { found = it }
         return found
+    }
+
+    @Test
+    fun aDemoReplacesARunningDemo() = replaces(first = intent("workout"), second = intent("journal")) {
+        assertShows("Journal", "Start workout", DemoMode.DATABASE_NAME)
+    }
+
+    @Test
+    fun aDemoReplacesANormalActivity() = replaces(first = intent(null), second = intent("journal")) {
+        assertShows("Journal", "Start workout", DemoMode.DATABASE_NAME)
+    }
+
+    @Test
+    fun aNormalLaunchReplacesARunningDemo() = replaces(first = intent("workout"), second = intent(null)) {
+        assertShows("Today", "Workout in progress", AppContainer.DATABASE_NAME)
+    }
+
+    /** The launcher's intent differs from a bare one: without `singleTop`, Android stacks the two. */
+    @Test
+    fun aDemoReplacesAnActivityFromTheLauncher() = replaces(first = launcherIntent(), second = intent("journal")) {
+        assertShows("Journal", "Start workout", DemoMode.DATABASE_NAME)
+    }
+
+    @Test
+    fun theLauncherReplacesARunningDemo() = replaces(first = intent("workout"), second = launcherIntent()) {
+        assertShows("Today", "Workout in progress", AppContainer.DATABASE_NAME)
+    }
+
+    @Test
+    fun aNormalLaunchLeavesANormalActivityAlone() {
+        ActivityScenario.launch<MainActivity>(intent(null)).use { scenario ->
+            waitForCentreButton("Workout in progress")
+            val activity = scenario.activity()
+            compose.onNodeWithText("Records").performClick()
+            startOverIt(intent(null))
+            Thread.sleep(3_000)
+            assertSame(activity, resumed())
+            assertFalse(activity.isFinishing)
+            assertShows("Records", "Workout in progress", AppContainer.DATABASE_NAME)
+        }
+    }
+
+    /** Starts [second] over [first] the way adb does without `-S`, and waits until it has settled. */
+    private fun replaces(first: Intent, second: Intent, check: () -> Unit) {
+        val scenario = ActivityScenario.launch<MainActivity>(first)
+        try {
+            compose.waitUntil(20_000) { resumed()?.shownContainer != null }
+            val old = scenario.activity()
+            startOverIt(second)
+            waitFor { old.isDestroyed && resumed() != null }
+            val now = resumed()
+            assertNotEquals("nothing is on screen", null, now)
+            assertNotEquals("the old activity is still in front", old, now)
+            assertTrue("the old activity is still alive", old.isDestroyed)
+            assertEquals("activities in the task", 1, tasks().single().taskInfo?.numActivities)
+            check()
+        } finally {
+            onMain { resumed()?.finishAndRemoveTask() }
+            scenario.close()
+        }
+    }
+
+    private fun assertShows(title: String, centre: String, database: String) {
+        waitForCentreButton(centre)
+        compose.waitForIdle()
+        assertEquals(listOf(title), texts(isHeading()))
+        assertEquals(database, resumed()?.shownDatabase())
+    }
+
+    private fun intent(demo: String?) = Intent(context, MainActivity::class.java).apply {
+        if (demo != null) putExtra("demo", demo)
+    }
+
+    private fun launcherIntent() = intent(null).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+
+    private fun startOverIt(intent: Intent) = context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    private fun tasks() = context.getSystemService(ActivityManager::class.java).appTasks
+
+    /** Gives up quietly: the assertions that follow say what is wrong. Nothing recomposes meanwhile. */
+    private fun waitFor(condition: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 15_000
+        while (!condition() && SystemClock.uptimeMillis() < deadline) Thread.sleep(100)
+    }
+
+    private fun <T> onMain(block: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return block()
+        var result: Result<T>? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { result = runCatching(block) }
+        return result!!.getOrThrow()
+    }
+
+    private fun resumed(): MainActivity? = onMain {
+        ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<MainActivity>().firstOrNull()
     }
 
     @Test

@@ -32,6 +32,7 @@ import com.example.reel_reps.ui.pixel.AwningStripe
 import com.example.reel_reps.ui.pixel.BottomBar
 import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.pixel.Pal
+import com.example.reel_reps.ui.pixel.WorkoutStatus
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -103,13 +104,21 @@ private fun NavHostController.open(dest: Dest) = navigate(dest.route) {
     launchSingleTop = true
 }
 
+/** The database's answer. [startedAtMs] is null if no workout is in progress. */
+private data class InProgress(val startedAtMs: Long?)
+
 /** Reads the running workout and its time here, so that a tick redraws the bar and nothing else. */
 @Composable
 private fun WorkoutAwareBottomBar(container: AppContainer, current: Dest, onSelect: (Dest) -> Unit) {
-    val startTimes = remember(container) {
-        container.workouts.observeInProgress().map { it?.workout?.startedAtMs }.distinctUntilChanged()
+    val answers = remember(container) {
+        container.workouts.observeInProgress().map { InProgress(it?.workout?.startedAtMs) }.distinctUntilChanged()
     }
-    val startedAtMs by startTimes.collectAsStateWithLifecycle(initialValue = null)
-    val elapsedText = startedAtMs?.let { key(it) { elapsedTextSince(it).value } }
-    BottomBar(current, workoutRunning = startedAtMs != null, elapsedText, onSelect)
+    val answer by answers.collectAsStateWithLifecycle(initialValue = null)
+    val startedAtMs = answer?.startedAtMs
+    val workout = when {
+        answer == null -> WorkoutStatus.Loading
+        startedAtMs == null -> WorkoutStatus.None
+        else -> WorkoutStatus.Running(key(startedAtMs) { elapsedTextSince(startedAtMs).value })
+    }
+    BottomBar(current, workout, onSelect)
 }

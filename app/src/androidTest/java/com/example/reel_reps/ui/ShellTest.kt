@@ -42,6 +42,7 @@ class ShellTest {
         targetContext().deleteDatabase(TEST_DB)
         container = AppContainer(targetContext(), TEST_DB)
         compose.setContent { PixelGridProvider { AppShell(container) } }
+        compose.waitUntil(5_000) { centreTexts("Start workout").isNotEmpty() }
     }
 
     @After

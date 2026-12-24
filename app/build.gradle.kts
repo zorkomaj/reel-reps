@@ -43,6 +43,24 @@ room {
     schemaDirectory("$projectDir/schemas")
 }
 
+// Instrumented tests write to the app's own database, and the run uninstalls the app at its end.
+tasks.configureEach {
+    if (name.startsWith("connected") && name.endsWith("AndroidTest")) {
+        val serials = providers.environmentVariable("ANDROID_SERIAL")
+        // The task's own --serial option would be used instead of the variable.
+        val hasSerialOption = gradle.startParameter.taskNames.any { it.startsWith("--serial") }
+        doFirst {
+            val devices = serials.orNull.orEmpty().split(",").map { it.trim() }
+            if (hasSerialOption || !devices.all { it.startsWith("emulator-") }) {
+                throw GradleException(
+                    "Instrumented tests erase the app's data; they may only run on an emulator: " +
+                        "set ANDROID_SERIAL=emulator-… (found: ${serials.orNull}) and do not use --serial.",
+                )
+            }
+        }
+    }
+}
+
 dependencies {
     implementation(project(":core"))
     implementation(platform(libs.androidx.compose.bom))

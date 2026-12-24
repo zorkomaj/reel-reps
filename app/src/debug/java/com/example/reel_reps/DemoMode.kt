@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 /**
  * Opens a screen in the state of its reference picture:
  * `adb shell am start -S -n com.example.reel_reps/.MainActivity --es demo workout`.
+ * `-S` stops the app first, so every demo begins cold.
  *
  * It works on a database file of its own. The owner's file is never opened, read or written here.
  */

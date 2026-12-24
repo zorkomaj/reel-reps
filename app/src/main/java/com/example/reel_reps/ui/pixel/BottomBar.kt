@@ -34,6 +34,13 @@ import kotlin.math.roundToInt
 
 enum class Dest { TODAY, JOURNAL, WORKOUT, AQUARIUM, RECORDS }
 
+/** What is known about a workout in progress. Until the database has answered, nothing is. */
+sealed interface WorkoutStatus {
+    data object Loading : WorkoutStatus
+    data object None : WorkoutStatus
+    data class Running(val elapsedText: String) : WorkoutStatus
+}
+
 /** UI spec 2.6, in units. The bar's own top edge lies [RING_RISE] below the top of the element. */
 private const val BAR_HEIGHT = 84
 private const val RING_RISE = 26
@@ -47,11 +54,11 @@ private const val EDGE_BIAS = 0.01f
 
 /**
  * The bottom bar with the life ring, which rises above it. The bar covers the navigation area too:
- * its wood strip continues down through it. [elapsedText] takes the place of the centre button's
- * label while a workout is running.
+ * its wood strip continues down through it. The elapsed time takes the place of the centre button's
+ * label while a workout is running. The centre button only opens the Workout screen, like any tab.
  */
 @Composable
-fun BottomBar(current: Dest, workoutRunning: Boolean, elapsedText: String?, onSelect: (Dest) -> Unit) {
+fun BottomBar(current: Dest, workout: WorkoutStatus, onSelect: (Dest) -> Unit) {
     val insetPx = WindowInsets.navigationBars.getBottom(LocalDensity.current)
     val inset = with(LocalDensity.current) { insetPx.toDp() }
     Box(
@@ -72,7 +79,7 @@ fun BottomBar(current: Dest, workoutRunning: Boolean, elapsedText: String?, onSe
     ) {
         Tab(Dest.TODAY, Icon.hut, "Today", current, onSelect)
         Tab(Dest.JOURNAL, Icon.book, "Journal", current, onSelect)
-        CentreButton(current == Dest.WORKOUT, workoutRunning, elapsedText) { onSelect(Dest.WORKOUT) }
+        CentreButton(current == Dest.WORKOUT, workout) { onSelect(Dest.WORKOUT) }
         Tab(Dest.AQUARIUM, Icon.bowl, "Aquarium", current, onSelect)
         Tab(Dest.RECORDS, Icon.cup, "Records", current, onSelect)
     }
@@ -102,12 +109,16 @@ private fun Tab(dest: Dest, icon: Icon, label: String, current: Dest, onSelect: 
 }
 
 @Composable
-private fun CentreButton(isSelected: Boolean, workoutRunning: Boolean, elapsedText: String?, onClick: () -> Unit) {
+private fun CentreButton(isSelected: Boolean, workout: WorkoutStatus, onClick: () -> Unit) {
     val metrics = LocalPixelMetrics.current
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val column = Dest.WORKOUT.ordinal
-    val description = if (workoutRunning) "Workout in progress" else "Start workout"
+    val description = when (workout) {
+        WorkoutStatus.Loading -> "Workout"
+        WorkoutStatus.None -> "Start workout"
+        is WorkoutStatus.Running -> "Workout in progress"
+    }
     Layout(
         content = {
             PixelSprite(LifeRingArt.ring, scale = 2)
@@ -117,7 +128,7 @@ private fun CentreButton(isSelected: Boolean, workoutRunning: Boolean, elapsedTe
                     drawRect(if (isSelected) Pal.yellow else Pal.tan)
                 },
             )
-            PixelText(elapsedText.takeIf { workoutRunning } ?: "Workout", PixelType.s, maxLines = 1)
+            PixelText((workout as? WorkoutStatus.Running)?.elapsedText ?: "Workout", PixelType.s, maxLines = 1)
         },
         modifier = Modifier
             .barColumn(column, topUnits = 0)

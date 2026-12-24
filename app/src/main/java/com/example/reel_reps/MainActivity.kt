@@ -1,12 +1,15 @@
 package com.example.reel_reps
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.core.view.WindowCompat
+import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.pixel.PixelGridProvider
 import com.example.reel_reps.ui.pixel.PixelOverlayHost
 import com.example.reel_reps.ui.shell.AppShell
@@ -14,8 +17,15 @@ import com.example.reel_reps.ui.shell.AppShell
 class MainActivity : ComponentActivity() {
     private var isDemo = false
 
+    /** What the shell on screen really works on. Only tests read it. */
+    internal var shownContainer: AppContainer? = null
+        private set
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Decided by this launch's own intent, never by anything that outlives it.
+        val demo = DemoMode.launchFor(intent, this)
+        isDemo = demo != null
         WindowCompat.enableEdgeToEdge(window)
         // The bars lie on ink and on wood: light icons, and no veil over the wood.
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -24,17 +34,32 @@ class MainActivity : ComponentActivity() {
         }
         window.isNavigationBarContrastEnforced = false
 
-        // Decided by this launch's own intent, never by anything that outlives it.
-        val demo = DemoMode.launchFor(intent, this)
-        isDemo = demo != null
         val container = (application as ReelRepsApplication).container
         setContent {
             PixelGridProvider {
                 PixelOverlayHost {
-                    if (demo == null) AppShell(container) else Demo(demo)
+                    if (demo == null) Shell(container, Dest.TODAY) else Demo(demo)
                 }
             }
         }
+    }
+
+    /**
+     * Called instead of starting a second activity, because the manifest says `singleTop`. An ordinary
+     * launch of an ordinary activity changes nothing; a demo on either side starts afresh.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (isDemo || DemoMode.launchFor(intent, this) != null) startAfresh(intent)
+    }
+
+    /**
+     * Android clears the task and starts [launch] in it. [finish] tells this activity so at once: a
+     * demo's [onStop] must not remove the task, which is now the new activity's.
+     */
+    private fun startAfresh(launch: Intent) {
+        startActivity(Intent(launch).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
     }
 
     /**
@@ -43,12 +68,18 @@ class MainActivity : ComponentActivity() {
      */
     override fun onStop() {
         super.onStop()
-        if (isDemo && !isChangingConfigurations) finishAndRemoveTask()
+        if (isDemo && !isFinishing && !isChangingConfigurations) finishAndRemoveTask()
     }
-}
 
-@Composable
-private fun Demo(demo: DemoLaunch) {
-    val container by produceState<AppContainer?>(initialValue = null, demo) { value = demo.prepare() }
-    container?.let { demo.sheet?.invoke() ?: AppShell(it, demo.openAt) }
+    @Composable
+    private fun Demo(demo: DemoLaunch) {
+        val container by produceState<AppContainer?>(initialValue = null, demo) { value = demo.prepare() }
+        container?.let { demo.sheet?.invoke() ?: Shell(it, demo.openAt) }
+    }
+
+    @Composable
+    private fun Shell(container: AppContainer, openAt: Dest) {
+        SideEffect { shownContainer = container }
+        AppShell(container, openAt)
+    }
 }
