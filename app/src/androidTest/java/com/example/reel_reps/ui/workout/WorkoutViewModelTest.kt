@@ -271,6 +271,47 @@ class WorkoutViewModelTest {
     }
 
     @Test
+    fun editingADoneSetToAnEmptyValueIsRefused() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val set = viewModel.awaitWorkout().rows().first()
+        viewModel.edit(set.id, 45.0, 10, null)
+        viewModel.tick(set.id)
+        val logged = viewModel.await { it.doneSets == 1 }
+        val stored = storedSet(set.id)
+
+        for ((weightKg, reps) in listOf(null to 10, 45.0 to null, 45.0 to 0, -1.0 to 10)) {
+            viewModel.edit(set.id, weightKg, reps, null)
+            val refused = viewModel.await { it.askValueSetId != null }
+            assertEquals(logged.copy(askValueSetId = set.id), refused)
+            assertEquals(stored, storedSet(set.id))
+
+            viewModel.edit(set.id, 45.0, 10, null) // an accepted edit answers the question
+            assertEquals(logged, viewModel.await { it.askValueSetId == null })
+        }
+    }
+
+    @Test
+    fun editingADoneSetToAValidValueUpdatesItsOutcome() = runTest {
+        val bench = exercise("Bench")
+        workouts.logSession(bench, NOW - DAY_MS, 45.0 to 10)
+        val viewModel = startedWith(bench)
+        val set = viewModel.awaitWorkout().rows().single()
+        viewModel.tick(set.id)
+        assertEquals(Outcome.MATCHED, viewModel.await { it.doneSets == 1 }.rows().single().outcome)
+        val doneAtMs = storedSet(set.id)!!.doneAtMs
+        now = NOW + 60_000
+
+        viewModel.edit(set.id, 45.0, 12, null)
+
+        val state = viewModel.await { it.rows().single().perf == kg(45.0, 12) }
+        assertEquals(Outcome.BEAT to 20, state.rows().single().let { it.outcome to it.xp })
+        assertEquals(1, state.doneSets)
+        assertEquals(540.0, state.volumeKg, 0.0)
+        assertNull(state.askValueSetId)
+        assertEquals(doneAtMs, storedSet(set.id)!!.doneAtMs)
+    }
+
+    @Test
     fun bodyweightSetTicksWithoutAddedWeight() = runTest {
         val viewModel = startedWith(exercise("Push-up", SetKind.BODYWEIGHT_REPS))
         val set = viewModel.awaitWorkout().rows().first()

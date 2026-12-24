@@ -52,7 +52,7 @@ data class WorkoutUiState(
     val exercises: List<ExerciseBlock>,
     /** The first exercise with an un-ticked set, or the last one when there is none. */
     val currentIndex: Int,
-    /** The set whose tick was refused because its values are incomplete. */
+    /** The set whose tick, or edit once done, was refused because the values are incomplete. */
     val askValueSetId: Long? = null,
 )
 

@@ -7,9 +7,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.reel_reps.AppContainer
+import com.example.reel_reps.core.logging.SetKind
+import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.data.ExerciseRepository
 import com.example.reel_reps.data.WorkoutRepository
+import com.example.reel_reps.data.db.SetEntryEntity
 import com.example.reel_reps.data.db.WorkoutWithExercises
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -73,11 +76,10 @@ class WorkoutViewModel(
     fun tick(setId: Long) {
         val now = clock()
         writeToWorkout { workout ->
-            val exercise = workout.exercises.find { it.sets.any { set -> set.id == setId } } ?: return@writeToWorkout
-            val set = exercise.sets.first { it.id == setId }
+            val (set, kind) = workout.findSet(setId) ?: return@writeToWorkout
             when {
                 set.doneAtMs != null -> Unit // a second tap keeps the time of the first
-                !set.perf(exercise.exercise.kind).canBeTicked() -> askValueSetId.value = setId
+                !set.perf(kind).canBeTicked() -> askValueSetId.value = setId
                 workouts.setDone(setId, now) -> stopAsking(setId)
             }
         }
@@ -85,14 +87,24 @@ class WorkoutViewModel(
 
     fun untick(setId: Long) = write { workouts.setDone(setId, null) }
 
-    /** Replaces all three values. */
+    /**
+     * Replaces all three values. A done set stays done and must stay loggable: values that could not
+     * be ticked are refused like in [tick], and the logged ones are kept.
+     */
     fun edit(setId: Long, weightKg: Double?, reps: Int?, durationSec: Int?) = write {
-        workouts.updateSet(setId, weightKg, reps, durationSec)
-        stopAsking(setId)
+        val found = inProgress()?.findSet(setId)
+        if (found != null && found.first.doneAtMs != null &&
+            !SetPerf(found.second, weightKg, reps, durationSec).canBeTicked()
+        ) {
+            askValueSetId.value = setId
+        } else {
+            workouts.updateSet(setId, weightKg, reps, durationSec)
+            stopAsking(setId)
+        }
     }
 
     fun toggleWarmup(setId: Long) = writeToWorkout { workout ->
-        when (workout.exercises.flatMap { it.sets }.find { it.id == setId }?.type) {
+        when (workout.findSet(setId)?.first?.type) {
             SetType.NORMAL -> workouts.setType(setId, SetType.WARMUP)
             SetType.WARMUP -> workouts.setType(setId, SetType.NORMAL)
             null -> Unit
@@ -146,6 +158,11 @@ class WorkoutViewModel(
     }
 
     private suspend fun inProgress(): WorkoutWithExercises? = workouts.observeInProgress().first()
+
+    private fun WorkoutWithExercises.findSet(setId: Long): Pair<SetEntryEntity, SetKind>? =
+        exercises.firstNotNullOfOrNull { item ->
+            item.sets.find { it.id == setId }?.let { it to item.exercise.kind }
+        }
 
     private suspend fun historyOf(workout: WorkoutWithExercises) =
         workout.exercises.map { it.exercise.id }.distinct()
