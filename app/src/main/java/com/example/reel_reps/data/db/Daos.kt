@@ -89,9 +89,9 @@ interface WorkoutDao {
     @Query(
         """
         SELECT w.id, w.title, w.startedAtMs, w.endedAtMs, w.source,
-            COALESCE(SUM(CASE WHEN s.doneAtMs IS NOT NULL AND e.kind = 'WEIGHT_REPS'
+            COALESCE(SUM(CASE WHEN s.doneAtMs IS NOT NULL AND s.type = 'NORMAL' AND e.kind = 'WEIGHT_REPS'
                 THEN s.weightKg * s.reps END), 0.0) AS volumeKg,
-            COUNT(s.doneAtMs) AS doneSets,
+            COUNT(CASE WHEN s.type = 'NORMAL' THEN s.doneAtMs END) AS doneSets,
             COUNT(DISTINCT we.id) AS exerciseCount
         FROM workout w
         LEFT JOIN workout_exercise we ON we.workoutId = w.id

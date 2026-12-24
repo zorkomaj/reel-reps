@@ -5,11 +5,13 @@ import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.data.db.AppDatabase
 import com.example.reel_reps.data.db.ExerciseEntity
+import java.io.IOException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,7 +92,37 @@ class LibrarySeederTest {
         assertEquals(setOf("squat", "lunge", id), allExercises().map { it.id }.toSet())
     }
 
+    @Test
+    fun aFailedSeedChangesNothingAndTheNextOneWorks() = runTest {
+        seeder(entry("squat", "Squat")).seed()
+        val before = allExercises()
+
+        assertSeedFails(LibrarySeeder(db) { throw IOException("unreadable") })
+        assertEquals(before, allExercises())
+
+        // Fails inside the transaction, after the new rows were written and before the stamp was.
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_stamp BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+        )
+        val next = seeder(entry("squat", "Back Squat"), entry("lunge", "Lunge"))
+        assertSeedFails(next)
+        assertEquals(before, allExercises())
+
+        db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_stamp")
+        next.seed()
+        assertEquals(listOf("Back Squat", "Lunge"), allExercises().map { it.name })
+    }
+
     private suspend fun allExercises() = exercises.observe("", null).first()
+
+    private suspend fun assertSeedFails(seeder: LibrarySeeder) {
+        try {
+            seeder.seed()
+        } catch (_: Exception) {
+            return
+        }
+        fail("the failure was hidden from the caller")
+    }
 
     private fun realSeeder() =
         LibrarySeeder(db) { targetContext().assets.open("exercises.json").use { it.readBytes() } }

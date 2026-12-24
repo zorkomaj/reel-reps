@@ -66,7 +66,8 @@ class WorkoutRepository(private val db: AppDatabase) {
     suspend fun removeExercise(workoutExerciseId: Long) = dao.deleteExercise(workoutExerciseId)
 
     /**
-     * A normal set goes last and copies the values of the set above it. A warm-up goes before the
+     * A normal set goes last and copies the values of the last normal set, or takes the previous
+     * ones when there is none: a warm-up weight is not a working weight. A warm-up goes before the
      * first normal set and takes the values of the previous warm-up.
      */
     suspend fun addSet(workoutExerciseId: Long, type: SetType, nowMs: Long): Long = db.withTransaction {
@@ -74,7 +75,8 @@ class WorkoutRepository(private val db: AppDatabase) {
         val sets = dao.sets(entry.id)
         val end = (sets.lastOrNull()?.position ?: -1) + 1
         val set = when (type) {
-            SetType.NORMAL -> sets.lastOrNull()?.copy(id = 0, position = end, type = type, doneAtMs = null)
+            SetType.NORMAL -> sets.lastOrNull { it.type == SetType.NORMAL }
+                ?.copy(id = 0, position = end, doneAtMs = null)
                 ?: newSet(entry.id, end, type, Reference.referenceFor(1, historyBefore(entry), nowMs))
             SetType.WARMUP -> {
                 val position = sets.firstOrNull { it.type == SetType.NORMAL }?.position ?: end
@@ -101,8 +103,8 @@ class WorkoutRepository(private val db: AppDatabase) {
 
     /**
      * Ends the workout, dropping un-ticked sets and exercises left without sets, and returns the
-     * number of done sets. With none it returns 0 and changes nothing. A workout that is already
-     * finished is left as it is.
+     * number of done sets, warm-ups included. With none it returns 0 and changes nothing. A workout
+     * that is already finished is left as it is.
      */
     suspend fun finish(workoutId: Long, nowMs: Long): Int = db.withTransaction {
         val doneSets = dao.doneSetCount(workoutId)

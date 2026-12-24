@@ -170,7 +170,10 @@ data class RoutineExerciseWithExercise(
     @Relation(parentColumn = "exerciseId", entityColumn = "id") val exercise: ExerciseEntity,
 )
 
-/** One finished workout in the history list. [volumeKg] counts weight × reps exercises only. */
+/**
+ * One finished workout in the history list. Warm-ups count in neither [doneSets] nor [volumeKg],
+ * which covers weight × reps exercises only.
+ */
 data class WorkoutSummary(
     val id: Long,
     val title: String,

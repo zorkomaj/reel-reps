@@ -385,6 +385,23 @@ class WorkoutRepositoryTest {
     }
 
     @Test
+    fun normalSetAddedAfterOnlyWarmupsDoesNotCopyTheWarmup() = runTest {
+        val bench = exercise("Bench")
+        val squat = exercise("Squat")
+        workouts.logSession(bench, NOW - DAY_MS, 60.0 to 5, 50.0 to 9)
+        val id = workouts.start(null, "Today", NOW)
+        val withHistory = workouts.logExercise(id, bench, NOW)
+        val withoutHistory = workouts.logExercise(id, squat, NOW)
+        for (entryId in listOf(withHistory, withoutHistory)) {
+            workouts.updateSet(workouts.addSet(entryId, SetType.WARMUP, NOW), 20.0, 10, null)
+            workouts.addSet(entryId, SetType.NORMAL, NOW)
+        }
+
+        assertEquals(listOf<Pair<Double?, Int?>>(20.0 to 10, 60.0 to 5), values(id, withHistory))
+        assertEquals(listOf(20.0 to 10, null to null), values(id, withoutHistory))
+    }
+
+    @Test
     fun warmupsGoBeforeTheFirstNormalSet() = runTest {
         val bench = exercise("Bench")
         val earlier = workouts.start(null, "Earlier", NOW - DAY_MS)
@@ -457,6 +474,40 @@ class WorkoutRepositoryTest {
             ),
             workouts.observeFinished().first(),
         )
+    }
+
+    @Test
+    fun summaryIgnoresWarmups() = runTest {
+        val id = workouts.start(null, "Today", NOW)
+        val entryId = workouts.logExercise(id, exercise("Bench"), NOW, 60.0 to 5, 62.5 to 4)
+        val warmup = workouts.addSet(entryId, SetType.WARMUP, NOW)
+        workouts.updateSet(warmup, 20.0, 10, null)
+        workouts.setDone(warmup, NOW)
+
+        assertEquals(3, workouts.finish(id, NOW + 1))
+
+        val summary = workouts.observeFinished().first().single()
+        assertEquals(2, summary.doneSets)
+        assertEquals(550.0, summary.volumeKg, 0.0)
+        assertEquals(1, summary.exerciseCount)
+    }
+
+    @Test
+    fun aWorkoutWithOnlyATickedWarmupCanBeFinished() = runTest {
+        val id = workouts.start(null, "Today", NOW)
+        val entryId = workouts.addExercise(id, exercise("Bench"), NOW)
+        val warmup = workouts.addSet(entryId, SetType.WARMUP, NOW)
+        workouts.updateSet(warmup, 20.0, 10, null)
+        workouts.setDone(warmup, NOW)
+
+        assertEquals(1, workouts.finish(id, NOW + 1))
+
+        assertEquals(WorkoutStatus.FINISHED, workouts.get(id)!!.workout.status)
+        assertEquals(listOf(warmup), workouts.setsOf(id, entryId).map { it.id })
+        val summary = workouts.observeFinished().first().single()
+        assertEquals(0, summary.doneSets)
+        assertEquals(0.0, summary.volumeKg, 0.0)
+        assertEquals(1, summary.exerciseCount)
     }
 
     private suspend fun exercise(name: String, kind: SetKind = SetKind.WEIGHT_REPS) =
