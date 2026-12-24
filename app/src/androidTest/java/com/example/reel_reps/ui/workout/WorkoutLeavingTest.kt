@@ -1,7 +1,9 @@
 package com.example.reel_reps.ui.workout
 
+import android.os.SystemClock
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -9,13 +11,16 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -237,6 +242,26 @@ class WorkoutLeavingTest {
                 }
             }
             yellow > 100
+        }
+    }
+
+    @Test
+    fun selectingSettingsTextOpensNoSystemMenu() {
+        runBlocking { exercises.setSettingsNote(exerciseId, "Seat 4") }
+        show()
+        compose.onNodeWithText("Seat 4").performClick()
+        val field = compose.onNode(hasSetTextAction())
+        field.performTouchInput { longClick(percentOffset(.07f, .5f)) }
+        waitUntil { !field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange].collapsed }
+        // The menu is a window of its own over the heading, and takes a moment to come.
+        val heading = compose.onNode(isHeading() and hasText("Machine settings")).fetchSemanticsNode().boundsInWindow
+        val end = SystemClock.uptimeMillis() + 4_000
+        waitUntil {
+            val screen = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return@waitUntil false
+            // Half a line above the text, the plate is white all the way.
+            val row = (heading.left.toInt() until heading.right.toInt()).map { screen.getPixel(it, heading.top.toInt()) }
+            assertEquals(setOf(Pal.white.toArgb()), row.toSet())
+            SystemClock.uptimeMillis() > end
         }
     }
 }
