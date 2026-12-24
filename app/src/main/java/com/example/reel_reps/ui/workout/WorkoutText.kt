@@ -50,6 +50,9 @@ fun volumeText(kg: Double): String = DecimalFormat("#,##0.##", DecimalFormatSymb
 /** `3:00`. */
 fun restText(seconds: Int): String = "%d:%02d".format(Locale.ROOT, seconds / 60, seconds % 60)
 
+/** `Set 2`, or `Warm-up set`: a warm-up has no number. */
+fun setName(label: String): String = if (label == WARMUP_LABEL) "Warm-up set" else "Set $label"
+
 /** What a done set says for itself, and a shorter way to say it on a narrow screen. */
 fun outcomeTexts(outcome: Outcome, water: String): List<String> = when (outcome) {
     Outcome.RECORD -> listOf("New record! Big cast into the $water", "New record! The $water")

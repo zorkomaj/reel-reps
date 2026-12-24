@@ -41,6 +41,7 @@ fun ExerciseSection(
     block: ExerciseBlock,
     currentSetId: Long?,
     askSetId: Long?,
+    onOptions: (SetRow) -> Unit,
     onNumber: (SetRow, SetField) -> Unit,
     onTick: (SetRow) -> Unit,
     onSettings: () -> Unit,
@@ -49,7 +50,7 @@ fun ExerciseSection(
 ) = Column(Modifier.fillMaxWidth().background(Pal.white)) {
     ExerciseHeader(block.name, block.group)
     InfoRow(block, onSettings)
-    SetTable(block.kind, block.sets, block.group.waterName, currentSetId, askSetId, onNumber, onTick)
+    SetTable(block.kind, block.sets, block.group.waterName, currentSetId, askSetId, onOptions, onNumber, onTick)
     Row(
         Modifier.artColumn().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp),

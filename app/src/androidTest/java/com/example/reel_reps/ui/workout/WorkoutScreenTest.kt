@@ -2,6 +2,7 @@ package com.example.reel_reps.ui.workout
 
 import android.content.Intent
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -20,6 +22,8 @@ import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -32,6 +36,7 @@ import androidx.test.core.app.ActivityScenario
 import com.example.reel_reps.MainActivity
 import com.example.reel_reps.data.targetContext
 import com.example.reel_reps.ui.pixel.KEYPAD_VALUE_TAG
+import com.example.reel_reps.ui.pixel.Pal
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -263,6 +268,129 @@ class WorkoutScreenTest {
         list.performScrollToNode(hasText("Best of last 3: 3 × 12 @ 32 kg"))
         list.performScrollToNode(hasText("Chest Press (Machine)"))
         compose.onNodeWithText("Chest Press (Machine)").assertIsDisplayed()
+    }
+
+    /** The third exercise, so that the second one stays in the list of those to come. */
+    @Test
+    fun anUpNextRowOpensThatExerciseInItsPlace() {
+        openWorkout()
+        val row = hasContentDescription("Open Triceps Rope Pushdown") and hasClickAction()
+        list.performScrollToNode(row)
+        assertAtLeast48dp(compose.onNode(row))
+        compose.onNode(row).performScrollTo().performClick()
+        waitUntil { count(row) == 0 }
+        list.performScrollToNode(isHeading() and hasText("Triceps Rope Pushdown"))
+        list.performScrollToNode(hasText("20 × 12"))
+        // The first exercise may still be composed above it.
+        compose.onAllNodes(isToggleable() and hasContentDescription("Set 1 done")).onLast()
+            .performScrollTo().performClick()
+        waitForDone("1")
+        compose.onAllNodes(hasText("20 × 12")).assertCountEquals(3)
+        list.performScrollToNode(hasContentDescription("Open Chest Fly (Machine)"))
+        list.performScrollToNode(isHeading() and hasText("Chest Press (Machine)"))
+        list.performScrollToNode(hasText("45 × 10"))
+        compose.onAllNodes(hasText("45 × 10")).onFirst().assertIsDisplayed()
+        compose.onNodeWithText("1 / 9").assertExists()
+    }
+
+    private fun options(set: String) = hasContentDescription("$set options") and hasClickAction()
+
+    private fun chooseFor(set: String, option: String) {
+        compose.onNode(options(set)).performScrollTo().performClick()
+        key(option).performClick()
+    }
+
+    @Test
+    fun aSetIsMarkedAsWarmupAndBack() {
+        openWorkout()
+        assertAtLeast48dp(compose.onNode(options("Set 1")))
+        compose.onNode(options("Set 1")).performClick()
+        compose.onNode(isHeading() and hasText("Set 1")).assertIsDisplayed()
+        key("Close").performClick()
+        chooseFor("Set 1", "Warm-up set")
+        waitFor(options("Warm-up set") and hasText("W"))
+        compose.onNode(options("Set 1")).assert(hasText("1"))
+        compose.onNode(options("Set 2")).assert(hasText("2"))
+        compose.onNode(options("Set 3")).assertDoesNotExist()
+        compose.onNodeWithText("0 / 8").assertExists()
+        chooseFor("Warm-up set", "Working set")
+        waitFor(options("Set 3"))
+        compose.onNode(options("Warm-up set")).assertDoesNotExist()
+    }
+
+    @Test
+    fun aSetThatIsNotDoneIsRemovedAtOnce() {
+        openWorkout()
+        chooseFor("Set 2", "Remove set")
+        waitUntil { count(options("Set 3")) == 0 }
+        compose.onNode(options("Set 2")).assertExists()
+        compose.onNodeWithText("0 / 8").assertExists()
+    }
+
+    @Test
+    fun removingALoggedSetAsksFirst() {
+        openWorkout()
+        tickOf("1").performClick()
+        waitForDone("1")
+        chooseFor("Set 1", "Remove set")
+        compose.onNodeWithText("This set is logged. Remove it?").assertIsDisplayed()
+        key("Keep").performClick()
+        tickOf("1").assertIsOn()
+        compose.onNodeWithText("1 / 9").assertExists()
+        chooseFor("Set 1", "Remove set")
+        key("Remove").performClick()
+        waitFor(hasText("0 / 8"))
+        compose.onAllNodes(isOn()).assertCountEquals(0)
+    }
+
+    @Test
+    fun removingTheLastSetAsksAboutTheExercise() {
+        openWorkout()
+        for (left in listOf("0 / 8", "0 / 7")) {
+            chooseFor("Set 1", "Remove set")
+            waitFor(hasText(left))
+        }
+        chooseFor("Set 1", "Remove set")
+        val question = "Remove Chest Press (Machine) from this workout?"
+        compose.onNodeWithText(question).assertIsDisplayed()
+        key("Keep").performClick()
+        compose.onNodeWithText("0 / 7").assertExists()
+        chooseFor("Set 1", "Remove set")
+        key("Remove").performClick()
+        waitFor(hasText("0 / 6"))
+        compose.onNodeWithText("Chest Press (Machine)").assertDoesNotExist()
+        compose.onNode(isHeading() and hasText("Chest Fly (Machine)")).assertExists()
+    }
+
+    @Test
+    fun aTickedRowEndsFullyDone() {
+        openWorkout()
+        tickOf("1").performClick()
+        waitForDone("1")
+        compose.mainClock.advanceTimeBy(400)
+        val pixels = compose.onNode(options("Set 1")).captureToImage().toPixelMap()
+        assertEquals(Pal.leaf, pixels[1, 1])
+    }
+
+    @Test
+    fun comingBackOpensAtTheCurrentExercise() {
+        openWorkout()
+        for (set in listOf("1", "2", "3")) {
+            tickOf(set).performScrollTo().performClick()
+            waitForDone(set)
+        }
+        // From the top, so that a remembered place in the list cannot pass for the right one.
+        list.performScrollToNode(hasText("Next rest"))
+        compose.onNodeWithText("Today").performClick()
+        waitFor(isHeading() and hasText("Today"))
+        compose.onNode(hasContentDescription("Workout in progress")).performClick()
+        val header = isHeading() and hasText("Chest Fly (Machine)")
+        waitFor(header)
+        compose.onNode(header).assertIsDisplayed()
+        // At the top of the list, not merely somewhere on the screen.
+        val window = compose.onNode(isRoot()).fetchSemanticsNode().boundsInRoot
+        val top = compose.onNode(header).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("header at $top of ${window.height}", top < window.height / 4)
     }
 
     @Test

@@ -38,6 +38,7 @@ import com.example.reel_reps.ui.pixel.OverlayGround
 import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.pixel.PixelButton
 import com.example.reel_reps.ui.pixel.PixelDialog
+import com.example.reel_reps.ui.pixel.PixelMenu
 import com.example.reel_reps.ui.pixel.PixelOverlay
 import com.example.reel_reps.ui.pixel.PixelPanel
 import com.example.reel_reps.ui.pixel.PixelText
@@ -64,6 +65,39 @@ fun DiscardDialog(onDiscard: () -> Unit, onDismiss: () -> Unit) = PixelDialog(
     confirmText = "Discard",
     onConfirm = onDiscard,
     dismissText = "Go back",
+    onDismiss = onDismiss,
+)
+
+/** What can be done with one set, beyond its numbers and its tick. */
+@Composable
+fun SetOptionsDialog(set: SetRow, onToggleWarmup: () -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) = PixelMenu(
+    title = setName(set.label),
+    options = listOf(
+        (if (set.label == WARMUP_LABEL) "Working set" else "Warm-up set") to onToggleWarmup,
+        "Remove set" to onRemove,
+    ),
+    dismissText = "Close",
+    onDismiss = onDismiss,
+)
+
+@Composable
+fun RemoveLoggedSetDialog(onRemove: () -> Unit, onDismiss: () -> Unit) = PixelDialog(
+    title = "Remove set?",
+    message = "This set is logged. Remove it?",
+    confirmText = "Remove",
+    onConfirm = onRemove,
+    dismissText = "Keep",
+    onDismiss = onDismiss,
+)
+
+/** Asked instead when the set is the exercise's last one. */
+@Composable
+fun RemoveExerciseDialog(name: String, onRemove: () -> Unit, onDismiss: () -> Unit) = PixelDialog(
+    title = "Remove exercise?",
+    message = "Remove $name from this workout?",
+    confirmText = "Remove",
+    onConfirm = onRemove,
+    dismissText = "Keep",
     onDismiss = onDismiss,
 )
 

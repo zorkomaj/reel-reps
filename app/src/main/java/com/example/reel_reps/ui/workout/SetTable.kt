@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,20 +66,25 @@ fun SetTable(
     water: String,
     currentSetId: Long?,
     askSetId: Long?,
+    onOptions: (SetRow) -> Unit,
     onNumber: (SetRow, SetField) -> Unit,
     onTick: (SetRow) -> Unit,
 ) = Column(Modifier.fillMaxWidth()) {
     TableHeadings(kind)
     for (set in sets) {
-        SetTableRow(
-            kind = kind,
-            set = set,
-            water = water,
-            current = set.id == currentSetId,
-            asked = set.id == askSetId,
-            onNumber = { onNumber(set, it) },
-            onTick = { onTick(set) },
-        )
+        // Without the key, removing a row would hand its fill to the next one.
+        key(set.id) {
+            SetTableRow(
+                kind = kind,
+                set = set,
+                water = water,
+                current = set.id == currentSetId,
+                asked = set.id == askSetId,
+                onOptions = { onOptions(set) },
+                onNumber = { onNumber(set, it) },
+                onTick = { onTick(set) },
+            )
+        }
     }
 }
 
@@ -124,6 +130,7 @@ private fun SetTableRow(
     water: String,
     current: Boolean,
     asked: Boolean,
+    onOptions: () -> Unit,
     onNumber: (SetField) -> Unit,
     onTick: () -> Unit,
 ) {
@@ -141,12 +148,15 @@ private fun SetTableRow(
     }
     // Asked about a done set, it was an edit that was refused: its own values are complete.
     fun marked(field: SetField) = asked && (set.done || set.perf.lacks(field))
-    Column(Modifier.fillMaxWidth().background(ground)) {
+    Column(Modifier.fillMaxWidth().rowFill(set.done).background(ground)) {
         Columns(Modifier.padding(vertical = 6.dp).height(48.dp)) {
             PixelText(
                 set.label,
                 PixelType.style(TypeToken.L, lineHeight = 20).copy(textAlign = TextAlign.Center),
-                Modifier.width(SET_WIDTH.dp),
+                Modifier
+                    .width(SET_WIDTH.dp)
+                    .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onOptions)
+                    .semantics { contentDescription = "${setName(set.label)} options" },
                 maxLines = 1,
             )
             val previousColor = if (set.done) Pal.ink else Pal.brown

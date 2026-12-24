@@ -1,6 +1,7 @@
 package com.example.reel_reps.ui.workout
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.ui.pixel.Icon
@@ -34,19 +38,24 @@ private val MuscleGroup.icon: Icon
         MuscleGroup.CORE -> Icon.bell
     }
 
-/** The exercises still to come, straight on the sand. */
+/** Exercises still to come, straight on the sand. A tap opens one before its turn. */
 @Composable
-fun UpNext(blocks: List<ExerciseBlock>) = Column(Modifier.artColumn()) {
+fun UpNext(blocks: List<ExerciseBlock>, onOpen: (ExerciseBlock) -> Unit) = Column(Modifier.artColumn()) {
     PixelText(
         "Up next",
         PixelType.s.copy(color = Pal.brown),
         Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 4.dp),
     )
-    for (block in blocks) UpNextRow(block)
+    for (block in blocks) UpNextRow(block) { onOpen(block) }
 }
 
 @Composable
-private fun UpNextRow(block: ExerciseBlock) = Column(Modifier.padding(horizontal = 12.dp)) {
+private fun UpNextRow(block: ExerciseBlock, onOpen: () -> Unit) = Column(
+    Modifier
+        .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onOpen)
+        .semantics { contentDescription = "Open ${block.name}" }
+        .padding(horizontal = 12.dp),
+) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

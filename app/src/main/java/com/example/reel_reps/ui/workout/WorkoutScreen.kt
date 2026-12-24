@@ -52,6 +52,10 @@ private const val ITEMS_ABOVE_EXERCISES = 2
 
 private sealed interface Open {
     data class Number(val setId: Long, val field: SetField) : Open
+    data class Options(val setId: Long) : Open
+
+    /** The question before a set goes that is logged, or the last one of its exercise. */
+    data class Remove(val setId: Long) : Open
     data class Settings(val exerciseId: String) : Open
     data class Finish(val untickedSets: Int) : Open
     data object Discard : Open
@@ -105,6 +109,8 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
     when (val shown = open) {
         null -> Unit
         is Open.Number -> SetKeypad(workout, shown, vm) { open = null }
+        is Open.Options -> SetOptions(workout, shown.setId, vm, onAsk = { open = Open.Remove(shown.setId) }) { open = null }
+        is Open.Remove -> RemoveQuestion(workout, shown.setId, vm) { open = null }
         is Open.Settings -> SettingsDialog(
             initial = workout.exercises.find { it.exerciseId == shown.exerciseId }?.settingsNote.orEmpty(),
             onSave = {
@@ -134,10 +140,9 @@ private fun WorkoutList(
     onOpen: (Open) -> Unit,
 ) {
     val current = workout.exercises.getOrNull(workout.currentIndex)
-    // Exercises already worked on stay in full above the current one, so that they can be corrected.
-    val lastShown = maxOf(workout.currentIndex, workout.exercises.indexOfLast { block -> block.sets.any { it.done } })
-    val shown = workout.exercises.take(lastShown + 1)
-    val upNext = workout.exercises.drop(lastShown + 1)
+    // Opened before their turn, because a machine was taken.
+    var opened by remember { mutableStateOf(emptySet<Long>()) }
+    val parts = listParts(workout, opened)
 
     // Coming back in the middle of a workout, the exercise in play is what the owner needs.
     val startAt = remember { if (workout.currentIndex == 0) 0 else ITEMS_ABOVE_EXERCISES + workout.currentIndex }
@@ -148,19 +153,25 @@ private fun WorkoutList(
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = BOTTOM_PADDING.dp)) {
         item { PierScene("Next rest", restText(current?.restSec ?: DEFAULT_REST_SEC)) }
         item { WorkoutHud(workout.startedAtMs, workout.volumeKg, workout.doneSets, workout.totalSets, workout.xp) }
-        items(shown, key = { it.workoutExerciseId }) { block ->
-            ExerciseSection(
-                block = block,
-                currentSetId = if (block === current) block.sets.firstOrNull { !it.done }?.id else null,
-                askSetId = workout.askValueSetId,
-                onNumber = { set, field -> onOpen(Open.Number(set.id, field)) },
-                onTick = { set -> if (set.done) vm.untick(set.id) else vm.tick(set.id) },
-                onSettings = { onOpen(Open.Settings(block.exerciseId)) },
-                onAddSet = { vm.addSet(block.workoutExerciseId) },
-                onSwap = { onPickExercise(block.workoutExerciseId) },
-            )
+        items(parts, key = { it.key }) { part ->
+            when (part) {
+                is ListPart.Waiting -> UpNext(part.blocks) { opened += it.workoutExerciseId }
+                is ListPart.InFull -> {
+                    val block = part.block
+                    ExerciseSection(
+                        block = block,
+                        currentSetId = if (block === current) block.sets.firstOrNull { !it.done }?.id else null,
+                        askSetId = workout.askValueSetId,
+                        onOptions = { set -> onOpen(Open.Options(set.id)) },
+                        onNumber = { set, field -> onOpen(Open.Number(set.id, field)) },
+                        onTick = { set -> if (set.done) vm.untick(set.id) else vm.tick(set.id) },
+                        onSettings = { onOpen(Open.Settings(block.exerciseId)) },
+                        onAddSet = { vm.addSet(block.workoutExerciseId) },
+                        onSwap = { onPickExercise(block.workoutExerciseId) },
+                    )
+                }
+            }
         }
-        if (upNext.isNotEmpty()) item { UpNext(upNext) }
         item {
             Box(Modifier.artColumn().padding(start = 16.dp, top = 18.dp, end = 16.dp)) {
                 PixelButton("+ Add exercise", { onPickExercise(null) }, Modifier.fillMaxWidth())
@@ -169,14 +180,95 @@ private fun WorkoutList(
     }
 }
 
+private sealed interface ListPart {
+    val key: String
+
+    data class InFull(val block: ExerciseBlock) : ListPart {
+        override val key = "exercise ${block.workoutExerciseId}"
+    }
+
+    /** Neighbours that are still to come, under one heading. */
+    data class Waiting(val blocks: List<ExerciseBlock>) : ListPart {
+        override val key = "up next ${blocks.first().workoutExerciseId}"
+    }
+}
+
+/**
+ * The exercises in their order. In full are the current one, those already worked on, so that they
+ * can be corrected, and those in [opened].
+ */
+private fun listParts(workout: WorkoutUiState, opened: Set<Long>): List<ListPart> = buildList {
+    var waiting = emptyList<ExerciseBlock>()
+    workout.exercises.forEachIndexed { index, block ->
+        if (index <= workout.currentIndex || block.workoutExerciseId in opened || block.sets.any { it.done }) {
+            if (waiting.isNotEmpty()) add(ListPart.Waiting(waiting))
+            waiting = emptyList()
+            add(ListPart.InFull(block))
+        } else {
+            waiting = waiting + block
+        }
+    }
+    if (waiting.isNotEmpty()) add(ListPart.Waiting(waiting))
+}
+
+private fun WorkoutUiState.blockOf(setId: Long): ExerciseBlock? =
+    exercises.find { block -> block.sets.any { it.id == setId } }
+
+/** The menu of one set. [onAsk] is called instead of removing where that needs a question first. */
+@Composable
+private fun SetOptions(workout: WorkoutUiState, setId: Long, vm: WorkoutViewModel, onAsk: () -> Unit, onClose: () -> Unit) {
+    val block = workout.blockOf(setId) ?: return CloseNow(onClose)
+    val set = block.sets.first { it.id == setId }
+    SetOptionsDialog(
+        set = set,
+        onToggleWarmup = {
+            vm.toggleWarmup(setId)
+            onClose()
+        },
+        onRemove = {
+            if (set.done || block.sets.size == 1) {
+                onAsk()
+            } else {
+                vm.removeSet(setId)
+                onClose()
+            }
+        },
+        onDismiss = onClose,
+    )
+}
+
+@Composable
+private fun RemoveQuestion(workout: WorkoutUiState, setId: Long, vm: WorkoutViewModel, onClose: () -> Unit) {
+    val block = workout.blockOf(setId) ?: return CloseNow(onClose)
+    if (block.sets.size == 1) {
+        RemoveExerciseDialog(
+            name = block.name,
+            onRemove = {
+                vm.removeExercise(block.workoutExerciseId)
+                onClose()
+            },
+            onDismiss = onClose,
+        )
+    } else {
+        RemoveLoggedSetDialog(
+            onRemove = {
+                vm.removeSet(setId)
+                onClose()
+            },
+            onDismiss = onClose,
+        )
+    }
+}
+
+/** For a dialog whose set is gone. */
+@Composable
+private fun CloseNow(onClose: () -> Unit) = LaunchedEffect(Unit) { onClose() }
+
 /** The keypad for one number of one set. It closes by itself if the set is gone. */
 @Composable
 private fun SetKeypad(workout: WorkoutUiState, cell: Open.Number, vm: WorkoutViewModel, onClose: () -> Unit) {
     val set = workout.exercises.flatMap { it.sets }.find { it.id == cell.setId }
-    if (set == null) {
-        LaunchedEffect(Unit) { onClose() }
-        return
-    }
+    if (set == null) return CloseNow(onClose)
     val perf = set.perf
     val (mode, initial) = when (cell.field) {
         SetField.WEIGHT -> KeypadMode.Kg to perf.weightKg?.let(NumberEntry::formatKg)

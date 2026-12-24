@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -114,19 +115,37 @@ private fun DialogPlate(
     dismissText: String,
     onDismiss: () -> Unit,
 ) {
-    OverlayGround(title, onBack = onDismiss, contentAlignment = Alignment.Center) {
-        PixelPanel(Modifier.width(372.dp)) {
-            Column(Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 20.dp)) {
-                PixelText(title, PixelType.m, Modifier.semantics { heading() })
-                PixelText(message, PixelType.s, Modifier.padding(top = 8.dp))
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    PixelButton(dismissText, onDismiss, Modifier.weight(1f))
-                    PixelButton(confirmText, onConfirm, Modifier.weight(1f), ButtonVariant.Go)
-                }
+    TitledPlate(title, onDismiss) {
+        PixelText(message, PixelType.s, Modifier.padding(top = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(top = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            PixelButton(dismissText, onDismiss, Modifier.weight(1f))
+            PixelButton(confirmText, onConfirm, Modifier.weight(1f), ButtonVariant.Go)
+        }
+    }
+}
+
+/** A choice between [options], one button below the other. Otherwise like [PixelDialog]. */
+@Composable
+fun PixelMenu(title: String, options: List<Pair<String, () -> Unit>>, dismissText: String, onDismiss: () -> Unit) {
+    PixelOverlay {
+        TitledPlate(title, onDismiss) {
+            for ((text, onClick) in options + (dismissText to onDismiss)) {
+                PixelButton(text, onClick, Modifier.fillMaxWidth().padding(top = 18.dp))
             }
         }
     }
 }
+
+@Composable
+private fun TitledPlate(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+    OverlayGround(title, onBack = onBack, contentAlignment = Alignment.Center) {
+        PixelPanel(Modifier.width(372.dp)) {
+            Column(Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 20.dp)) {
+                PixelText(title, PixelType.m, Modifier.semantics { heading() })
+                content()
+            }
+        }
+    }
