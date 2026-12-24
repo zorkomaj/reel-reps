@@ -70,8 +70,10 @@ class BackupModelTest {
         meta = mapOf("library_version" to "12-ab"),
     )
 
+    private val deepArray = "[".repeat(DEPTH) + "]".repeat(DEPTH)
+
     private fun refusal(text: String): BackupFormatException =
-        assertThrows(text, BackupFormatException::class.java) { BackupJson.decode(text) }
+        assertThrows(text.take(60), BackupFormatException::class.java) { BackupJson.decode(text) }
 
     private fun decodedSetWeight(kg: Double): Double? {
         val sets = listOf(BackupSet(weightKg = kg))
@@ -101,11 +103,23 @@ class BackupModelTest {
     @Test fun garbageIsRefused() {
         val whole = BackupJson.encode(full)
         val texts = listOf("garbage", "", "  ", "null", "[]", "[{\"format\": 1}]", "12", "\"text\"", "{", "}{") +
-            listOf(whole.dropLast(1), whole.take(whole.length / 2), "$whole x")
-        texts.forEach { text -> assertTrue(text, refusal(text).message.orEmpty().isNotBlank()) }
+            listOf(whole.dropLast(1), whole.take(whole.length / 2), "$whole x") +
+            listOf(deepArray, """{"format": 1, "fromLater": $deepArray}""")
+        texts.forEach { text -> assertTrue(text.take(60), refusal(text).message.orEmpty().isNotBlank()) }
     }
 
     // Beyond the plan's list.
+
+    /** Nested too deeply to read, whether that shows while parsing or while decoding a known field. */
+    @Test fun tooDeeplyNestedTextIsRefusedWithTheCause() {
+        val deepObject = "{\"a\":".repeat(DEPTH) + "1" + "}".repeat(DEPTH)
+        listOf("workouts", "meta", "createdAtMs", "fromLater").forEach { field ->
+            assertNotNull(field, refusal("""{"format": 1, "$field": $deepArray}""").cause)
+        }
+        listOf("workouts", "meta", "createdAtMs").forEach { field ->
+            assertNotNull(field, refusal("""{"format": 1, "$field": $deepObject}""").cause)
+        }
+    }
 
     @Test fun formatIsCheckedBeforeTheRest() {
         val message = refusal("""{"workouts": "moved elsewhere", "format": 9}""").message.orEmpty()
@@ -139,49 +153,184 @@ class BackupModelTest {
             {"format": 1,
              "exercises": [{"id": "custom_1", "group": "CORE"}],
              "exerciseSettings": [{"exerciseId": "a"}],
-             "routines": [{"id": 7, "exercises": [{"exerciseId": "a"}]}],
-             "workouts": [{}, {"exercises": [{"exerciseId": "a", "sets": [{}]}]}],
+             "routines": [{"id": 7, "exercises": [{"exerciseId": "a"}]}, {"id": 8}],
+             "workouts": [{}, {"exercises": [{"exerciseId": "a", "sets": [{}]}, {"exerciseId": "b"}]}],
              "measurements": [{"atMs": 5, "metric": "neck_cm"}]}
         """.trimIndent()
-        val expected = Backup(
-            exercises = listOf(BackupExercise(id = "custom_1", group = MuscleGroup.CORE)),
-            exerciseSettings = listOf(BackupExerciseSettings("a", settingsNote = "", restSec = 180, archived = false)),
-            routines = listOf(BackupRoutine(id = 7, exercises = listOf(BackupRoutineExercise("a")))),
-            workouts = listOf(
-                BackupWorkout(),
-                BackupWorkout(exercises = listOf(BackupWorkoutExercise("a", sets = listOf(BackupSet())))),
-            ),
-            measurements = listOf(BackupMeasurement(atMs = 5, metric = "neck_cm")),
+        val emptySet = BackupSet(SetType.NORMAL, weightKg = null, reps = null, durationSec = null, doneAtMs = null)
+        val emptyWorkout = BackupWorkout(
+            title = "",
+            startedAtMs = 0,
+            endedAtMs = null,
+            note = "",
+            status = BackupWorkoutStatus.IN_PROGRESS,
+            routineId = null,
+            source = BackupWorkoutSource.APP,
+            importKey = null,
+            exercises = emptyList(),
         )
+        val expected = Backup(
+            format = 1,
+            createdAtMs = 0,
+            exercises = listOf(
+                BackupExercise(
+                    id = "custom_1",
+                    name = "",
+                    group = MuscleGroup.CORE,
+                    equipment = null,
+                    kind = SetKind.WEIGHT_REPS,
+                    instructions = emptyList(),
+                ),
+            ),
+            exerciseSettings = listOf(BackupExerciseSettings("a", settingsNote = "", restSec = 180, archived = false)),
+            routines = listOf(
+                BackupRoutine(id = 7, name = "", exercises = listOf(BackupRoutineExercise("a", targetSets = 3))),
+                BackupRoutine(id = 8, name = "", exercises = emptyList()),
+            ),
+            workouts = listOf(
+                emptyWorkout,
+                emptyWorkout.copy(
+                    exercises = listOf(
+                        BackupWorkoutExercise("a", note = "", sets = listOf(emptySet)),
+                        BackupWorkoutExercise("b", note = "", sets = emptyList()),
+                    ),
+                ),
+            ),
+            measurements = listOf(BackupMeasurement(atMs = 5, metric = "neck_cm", value = 0.0)),
+            meta = emptyMap(),
+        )
+        val nothing = Backup(
+            format = 1,
+            createdAtMs = 0,
+            exercises = emptyList(),
+            exerciseSettings = emptyList(),
+            routines = emptyList(),
+            workouts = emptyList(),
+            measurements = emptyList(),
+            meta = emptyMap(),
+        )
+        assertEquals(nothing, BackupJson.decode("""{"format": 1}"""))
         assertEquals(expected, BackupJson.decode(text))
     }
 
-    /** The exact text, because files in this shape have to stay readable forever. */
-    @Test fun everyFieldIsWrittenReadably() {
-        val backup = Backup(
-            createdAtMs = 5,
-            routines = listOf(BackupRoutine(id = 7)),
-            workouts = listOf(
-                BackupWorkout(exercises = listOf(BackupWorkoutExercise("a", sets = listOf(BackupSet(weightKg = 47.5))))),
-            ),
-        )
-        val expected = """
+    /**
+     * The exact text, with every class, field and enum constant a file can hold. If this fails after
+     * a rename, files already on disk would lose that value: keep the old name in the file.
+     */
+    @Test fun theWrittenTextNeverChanges() {
+        val text = """
             {
                 "format": 1,
                 "createdAtMs": 5,
-                "exercises": [],
-                "exerciseSettings": [],
+                "exercises": [
+                    {
+                        "id": "custom_1",
+                        "name": "Move 1",
+                        "group": "LEGS",
+                        "equipment": "rope",
+                        "kind": "WEIGHT_REPS",
+                        "instructions": [
+                            "Hold on.",
+                            "Pull."
+                        ]
+                    },
+                    {
+                        "id": "custom_2",
+                        "name": "Move 2",
+                        "group": "BACK",
+                        "equipment": null,
+                        "kind": "BODYWEIGHT_REPS",
+                        "instructions": []
+                    },
+                    {
+                        "id": "custom_3",
+                        "name": "Move 3",
+                        "group": "CHEST",
+                        "equipment": null,
+                        "kind": "TIMED",
+                        "instructions": []
+                    },
+                    {
+                        "id": "custom_4",
+                        "name": "Move 4",
+                        "group": "SHOULDERS",
+                        "equipment": null,
+                        "kind": "ASSISTED",
+                        "instructions": []
+                    },
+                    {
+                        "id": "custom_5",
+                        "name": "Move 5",
+                        "group": "ARMS",
+                        "equipment": null,
+                        "kind": "WEIGHT_REPS",
+                        "instructions": []
+                    },
+                    {
+                        "id": "custom_6",
+                        "name": "Move 6",
+                        "group": "CORE",
+                        "equipment": null,
+                        "kind": "TIMED",
+                        "instructions": []
+                    }
+                ],
+                "exerciseSettings": [
+                    {
+                        "exerciseId": "bundled",
+                        "settingsNote": "Seat 3",
+                        "restSec": 90,
+                        "archived": true
+                    }
+                ],
                 "routines": [
                     {
                         "id": 7,
-                        "name": "",
-                        "exercises": []
+                        "name": "Push",
+                        "exercises": [
+                            {
+                                "exerciseId": "bundled",
+                                "targetSets": 4
+                            }
+                        ]
                     }
                 ],
                 "workouts": [
                     {
-                        "title": "",
-                        "startedAtMs": 0,
+                        "title": "Morning",
+                        "startedAtMs": 1000,
+                        "endedAtMs": 2000,
+                        "note": "Good",
+                        "status": "FINISHED",
+                        "routineId": 7,
+                        "source": "HEVY",
+                        "importKey": "key-1",
+                        "exercises": [
+                            {
+                                "exerciseId": "bundled",
+                                "note": "Slow",
+                                "sets": [
+                                    {
+                                        "type": "WARMUP",
+                                        "weightKg": 20.0,
+                                        "reps": 12,
+                                        "durationSec": null,
+                                        "doneAtMs": 1100
+                                    },
+                                    {
+                                        "type": "NORMAL",
+                                        "weightKg": 47.5,
+                                        "reps": 8,
+                                        "durationSec": null,
+                                        "doneAtMs": 1200
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "title": "Now",
+                        "startedAtMs": 3000,
                         "endedAtMs": null,
                         "note": "",
                         "status": "IN_PROGRESS",
@@ -190,14 +339,14 @@ class BackupModelTest {
                         "importKey": null,
                         "exercises": [
                             {
-                                "exerciseId": "a",
+                                "exerciseId": "custom_3",
                                 "note": "",
                                 "sets": [
                                     {
                                         "type": "NORMAL",
-                                        "weightKg": 47.5,
+                                        "weightKg": null,
                                         "reps": null,
-                                        "durationSec": null,
+                                        "durationSec": 60,
                                         "doneAtMs": null
                                     }
                                 ]
@@ -205,11 +354,71 @@ class BackupModelTest {
                         ]
                     }
                 ],
-                "measurements": [],
-                "meta": {}
+                "measurements": [
+                    {
+                        "atMs": 500,
+                        "metric": "neck_cm",
+                        "value": 33.25
+                    }
+                ],
+                "meta": {
+                    "library_version": "12-ab"
+                }
             }
         """.trimIndent()
-        assertEquals(expected, BackupJson.encode(backup))
+        val backup = Backup(
+            createdAtMs = 5,
+            exercises = listOf(
+                BackupExercise("custom_1", "Move 1", MuscleGroup.LEGS, "rope", SetKind.WEIGHT_REPS, listOf("Hold on.", "Pull.")),
+                BackupExercise("custom_2", "Move 2", MuscleGroup.BACK, null, SetKind.BODYWEIGHT_REPS, emptyList()),
+                BackupExercise("custom_3", "Move 3", MuscleGroup.CHEST, null, SetKind.TIMED, emptyList()),
+                BackupExercise("custom_4", "Move 4", MuscleGroup.SHOULDERS, null, SetKind.ASSISTED, emptyList()),
+                BackupExercise("custom_5", "Move 5", MuscleGroup.ARMS, null, SetKind.WEIGHT_REPS, emptyList()),
+                BackupExercise("custom_6", "Move 6", MuscleGroup.CORE, null, SetKind.TIMED, emptyList()),
+            ),
+            exerciseSettings = listOf(BackupExerciseSettings("bundled", "Seat 3", restSec = 90, archived = true)),
+            routines = listOf(BackupRoutine(7, "Push", listOf(BackupRoutineExercise("bundled", targetSets = 4)))),
+            workouts = listOf(
+                BackupWorkout(
+                    title = "Morning",
+                    startedAtMs = 1_000,
+                    endedAtMs = 2_000,
+                    note = "Good",
+                    status = BackupWorkoutStatus.FINISHED,
+                    routineId = 7,
+                    source = BackupWorkoutSource.HEVY,
+                    importKey = "key-1",
+                    exercises = listOf(
+                        BackupWorkoutExercise(
+                            exerciseId = "bundled",
+                            note = "Slow",
+                            sets = listOf(
+                                BackupSet(SetType.WARMUP, weightKg = 20.0, reps = 12, doneAtMs = 1_100),
+                                BackupSet(SetType.NORMAL, weightKg = 47.5, reps = 8, doneAtMs = 1_200),
+                            ),
+                        ),
+                    ),
+                ),
+                BackupWorkout(
+                    title = "Now",
+                    startedAtMs = 3_000,
+                    exercises = listOf(BackupWorkoutExercise("custom_3", sets = listOf(BackupSet(durationSec = 60)))),
+                ),
+            ),
+            measurements = listOf(BackupMeasurement(atMs = 500, metric = "neck_cm", value = 33.25)),
+            meta = mapOf("library_version" to "12-ab"),
+        )
+        assertEquals(text, BackupJson.encode(backup))
+        assertEquals(backup, BackupJson.decode(text))
+    }
+
+    /** A new constant has to be added to the pinned text above. */
+    @Test fun thePinnedTextHoldsEveryEnumConstant() {
+        assertEquals(listOf("LEGS", "BACK", "CHEST", "SHOULDERS", "ARMS", "CORE"), MuscleGroup.entries.map { it.name })
+        assertEquals(listOf("WEIGHT_REPS", "BODYWEIGHT_REPS", "TIMED", "ASSISTED"), SetKind.entries.map { it.name })
+        assertEquals(listOf("NORMAL", "WARMUP"), SetType.entries.map { it.name })
+        assertEquals(listOf("IN_PROGRESS", "FINISHED"), BackupWorkoutStatus.entries.map { it.name })
+        assertEquals(listOf("APP", "HEVY"), BackupWorkoutSource.entries.map { it.name })
     }
 
     @Test fun doublesRoundTripExactly() {
@@ -222,5 +431,9 @@ class BackupModelTest {
             val measured = Backup(measurements = listOf(BackupMeasurement(1, "neck_cm", value)))
             assertThrows(IllegalArgumentException::class.java) { BackupJson.encode(measured) }
         }
+    }
+
+    private companion object {
+        const val DEPTH = 100_000
     }
 }

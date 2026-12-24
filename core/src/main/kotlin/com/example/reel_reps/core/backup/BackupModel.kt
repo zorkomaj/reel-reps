@@ -127,6 +127,9 @@ object BackupJson {
             json.decodeFromJsonElement<Backup>(root)
         } catch (e: IllegalArgumentException) {
             throw BackupFormatException("This backup is damaged: part of it cannot be read.", e)
+        } catch (e: StackOverflowError) {
+            // Deeply nested objects do parse, but putting them in an error message overflows.
+            throw tooDeep(e)
         }
     }
 
@@ -135,9 +138,14 @@ object BackupJson {
             json.parseToJsonElement(text)
         } catch (e: SerializationException) {
             throw BackupFormatException("This file is not a backup, or it is cut short.", e)
+        } catch (e: StackOverflowError) {
+            throw tooDeep(e)
         }
         return element as? JsonObject ?: throw BackupFormatException("This file is not a backup.")
     }
+
+    private fun tooDeep(e: StackOverflowError) =
+        BackupFormatException("This file is not a backup: it is nested too deeply to read.", e)
 
     private fun checkFormat(root: JsonObject) {
         val format = (root["format"] as? JsonPrimitive)
