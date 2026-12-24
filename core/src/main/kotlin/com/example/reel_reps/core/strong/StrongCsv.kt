@@ -35,8 +35,7 @@ object StrongCsv {
     private const val COMMA_HEADER =
         "Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE"
 
-    private val DATE_WITH_SECONDS = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss", Locale.ROOT)
-    private val DATE_WITH_MINUTES = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT)
+    private val DATE = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss", Locale.ROOT)
 
     private val LINE_BREAKS = Regex("[\r\n]+")
 
@@ -82,7 +81,7 @@ object StrongCsv {
     }
 
     private fun semicolonRow(row: SetRow, zone: ZoneId): String = listOf(
-        date(row.workout, zone, DATE_WITH_SECONDS),
+        date(row.workout, zone),
         quoted(row.workout.name),
         quoted(row.exercise.name),
         row.setOrder,
@@ -95,13 +94,13 @@ object StrongCsv {
         row.set.durationSec ?: 0,
         quoted(row.exercise.notes),
         quoted(row.workout.notes),
-        hoursAndMinutes(row.workout),
+        duration(row.workout),
     ).joinToString(";")
 
     private fun commaRow(row: SetRow, zone: ZoneId): String = listOf(
-        date(row.workout, zone, DATE_WITH_MINUTES),
+        date(row.workout, zone),
         quotedIfNeeded(row.workout.name),
-        clockDuration(row.workout),
+        duration(row.workout),
         quotedIfNeeded(row.exercise.name),
         row.setOrder,
         row.weight,
@@ -113,25 +112,14 @@ object StrongCsv {
         "",
     ).joinToString(",")
 
-    private fun date(workout: ExportWorkout, zone: ZoneId, format: DateTimeFormatter): String =
-        format.format(Instant.ofEpochMilli(workout.startMs).atZone(zone))
+    private fun date(workout: ExportWorkout, zone: ZoneId): String =
+        DATE.format(Instant.ofEpochMilli(workout.startMs).atZone(zone))
 
-    private fun wholeMinutes(workout: ExportWorkout): Long =
-        ((workout.endMs - workout.startMs) / 60_000).coerceAtLeast(0)
-
-    /** "44m", "1h 5m". */
-    private fun hoursAndMinutes(workout: ExportWorkout): String {
-        val minutes = wholeMinutes(workout)
+    /** Whole minutes: "44m", "1h 5m". */
+    private fun duration(workout: ExportWorkout): String {
+        val minutes = ((workout.endMs - workout.startMs) / 60_000).coerceAtLeast(0)
         return if (minutes < 60) "${minutes}m" else "${minutes / 60}h ${minutes % 60}m"
     }
-
-    /** "01:05:00". */
-    private fun clockDuration(workout: ExportWorkout): String {
-        val minutes = wholeMinutes(workout)
-        return "${twoDigits(minutes / 60)}:${twoDigits(minutes % 60)}:00"
-    }
-
-    private fun twoDigits(number: Long): String = number.toString().padStart(2, '0')
 
     private fun quoted(text: String): String = "\"" + oneLine(text).replace("\"", "\"\"") + "\""
 

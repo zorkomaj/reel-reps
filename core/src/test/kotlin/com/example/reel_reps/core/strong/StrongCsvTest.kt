@@ -163,10 +163,10 @@ class StrongCsvTest {
         val sets = listOf(set(20.0, 12, type = SetType.WARMUP), set(47.5, 8), set(reps = 10), set(seconds = 75))
         val expected = """
             Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE
-            2026-11-09 07:05,Legs,01:02:00,Squat,1,20,12,,,Belt on,Tired,
-            2026-11-09 07:05,Legs,01:02:00,Squat,2,47.5,8,,,Belt on,Tired,
-            2026-11-09 07:05,Legs,01:02:00,Squat,3,0,10,,,Belt on,Tired,
-            2026-11-09 07:05,Legs,01:02:00,Squat,4,0,0,,75,Belt on,Tired,
+            2026-11-09 07:05:09,Legs,1h 2m,Squat,1,20,12,,,Belt on,Tired,
+            2026-11-09 07:05:09,Legs,1h 2m,Squat,2,47.5,8,,,Belt on,Tired,
+            2026-11-09 07:05:09,Legs,1h 2m,Squat,3,0,10,,,Belt on,Tired,
+            2026-11-09 07:05:09,Legs,1h 2m,Squat,4,0,0,,75,Belt on,Tired,
 
         """.trimIndent()
         val workout = workout(ExportExercise("Squat", "Belt on", sets), lengthMs = 62 * minute + 30_000, notes = "Tired")
@@ -174,9 +174,10 @@ class StrongCsvTest {
     }
 
     @Test fun commaLayoutDurations() {
-        assertEquals("00:00:00", duration(-1, StrongLayout.COMMA))
-        assertEquals("00:44:00", duration(44 * minute, StrongLayout.COMMA))
-        assertEquals("25:01:00", duration((25 * 60 + 1) * minute, StrongLayout.COMMA))
+        assertEquals("0m", duration(-1, StrongLayout.COMMA))
+        assertEquals("44m", duration(44 * minute, StrongLayout.COMMA))
+        assertEquals("1h 0m", duration(60 * minute, StrongLayout.COMMA))
+        assertEquals("1h 5m", duration(65 * minute, StrongLayout.COMMA))
     }
 
     @Test fun commaLayoutQuotesOnlyWhereNeeded() {
@@ -187,7 +188,7 @@ class StrongCsvTest {
         )
         val text = StrongCsv.write(listOf(awkward), zone, StrongLayout.COMMA)
         assertEquals(
-            "2026-11-09 07:05,\"Legs, heavy\",00:44:00,Squat; low,1,60,5,,,\"Slow, then fast\",\"He said \"\"go\"\"\",\n",
+            "2026-11-09 07:05:09,\"Legs, heavy\",44m,Squat; low,1,60,5,,,\"Slow, then fast\",\"He said \"\"go\"\"\",\n",
             text.substringAfter("\n"),
         )
         val table = readCsv(text)
