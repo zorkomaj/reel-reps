@@ -12,6 +12,8 @@ import com.example.reel_reps.ui.pixel.PixelOverlayHost
 import com.example.reel_reps.ui.shell.AppShell
 
 class MainActivity : ComponentActivity() {
+    private var isDemo = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.enableEdgeToEdge(window)
@@ -24,6 +26,7 @@ class MainActivity : ComponentActivity() {
 
         // Decided by this launch's own intent, never by anything that outlives it.
         val demo = DemoMode.launchFor(intent, this)
+        isDemo = demo != null
         val container = (application as ReelRepsApplication).container
         setContent {
             PixelGridProvider {
@@ -32,6 +35,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * A demo ends when it leaves the screen. Left in its task, the launcher icon would bring it back,
+     * and sets logged then would go to the demo's file instead of the owner's.
+     */
+    override fun onStop() {
+        super.onStop()
+        if (isDemo && !isChangingConfigurations) finishAndRemoveTask()
     }
 }
 
