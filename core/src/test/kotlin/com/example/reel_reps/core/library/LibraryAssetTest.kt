@@ -20,9 +20,9 @@ class LibraryAssetTest {
         "assisted pull-up" to "Assisted Pull-Up (Machine)",
         "chest press" to "Leverage Chest Press",
         "incline chest press" to "Leverage Incline Chest Press",
-        "pec deck" to "Butterfly",
+        "pec deck" to "Pec Deck",
         "rear-delt fly" to "Reverse Machine Flyes",
-        "shoulder press" to "Machine Shoulder (Military) Press",
+        "shoulder press" to "Seated Shoulder Press (Machine)",
         "lateral raise" to "Lateral Raise (Machine)",
         "lat pulldown" to "Lat Pulldown (Cable)",
         "seated row" to "Seated Row (Machine)",
@@ -38,8 +38,8 @@ class LibraryAssetTest {
         "lying leg curl" to "Lying Leg Curls",
         "seated leg curl" to "Seated Leg Curl",
         "standing leg curl" to "Standing Leg Curl",
-        "hip adduction" to "Thigh Adductor",
-        "hip abduction" to "Thigh Abductor",
+        "hip adduction" to "Hip Adduction (Machine)",
+        "hip abduction" to "Hip Abduction (Machine)",
         "glute kickback" to "Glute Kickback (Machine)",
         "hip thrust" to "Hip Thrust (Machine)",
         "standing calf raise" to "Standing Calf Raises",
@@ -50,8 +50,7 @@ class LibraryAssetTest {
         "Smith machine squat" to "Smith Machine Squat",
         "Smith machine bench" to "Smith Machine Bench Press",
         "cable crossover" to "Cable Crossover",
-        // The source's name for a one-arm cable raise out to the side.
-        "cable lateral raise" to "Standing Low-Pulley Deltoid Raise",
+        "cable lateral raise" to "Single-Arm Lateral Raise (Cable)",
         "face pull" to "Face Pull",
         "rope triceps pushdown" to "Triceps Pushdown - Rope Attachment",
         "bar triceps pushdown" to "Triceps Pushdown - V-Bar Attachment",
@@ -97,6 +96,26 @@ class LibraryAssetTest {
     @Test fun atLeast600Exercises() { assertTrue("${library.size} exercises", library.size >= 600) }
 
     @Test fun idsAreUnique() { assertEquals(emptySet<String>(), repeated(library.map { it.id })) }
+
+    @Test fun namesAreUnique() { assertEquals(emptySet<String>(), repeated(library.map { it.name.lowercase() })) }
+
+    /** An imported exercise has to be findable by its ordinary gym name. */
+    @Test fun commonNamesFindTheOwnersExercises() {
+        val searches = mapOf(
+            "Single Arm Lateral Raise (Cable)" to "lateral raise",
+            "Chest Press (Machine)" to "chest press",
+            "Hip Adduction (Machine)" to "adduction",
+            "Hip Abduction (Machine)" to "abduction",
+            "Butterfly (Pec Deck)" to "pec deck",
+            "Seated Shoulder Press (Machine)" to "shoulder press",
+            "Iso-Lateral Row (Machine)" to "iso-lateral row",
+            "Chest Supported T Bar Row" to "t-bar row",
+            "Front Raise (Dumbbell)" to "front raise",
+        )
+        val names = searches.mapValues { (title, _) -> library.single { it.id == aliases[title] }.name }
+        val notFound = names.filter { (title, name) -> !name.contains(searches.getValue(title), ignoreCase = true) }
+        assertEquals(emptyMap<String, String>(), notFound)
+    }
 
     @Test fun noExerciseHasImages() { assertFalse(libraryText.contains("\"images\"")) }
 

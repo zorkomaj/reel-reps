@@ -48,6 +48,7 @@ For more information, please refer to <https://unlicense.org>
 
 - `extras.json`: exercises the source lacks, written for this app, in the format of the generated library. Their ids start with `rr_`.
 - `kind-overrides.json`: source id to the way its sets are counted, for exercises the name and equipment rule gets wrong.
+- `name-overrides.json`: source id to the name shown in the app, for exercises whose source name is not what a gym calls them.
 
 ## Rebuilding the library
 

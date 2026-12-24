@@ -24,16 +24,15 @@ fun main(args: Array<String>) {
     val (sourceDir, output) = args.map(::File)
     val source = sourceJson.decodeFromString<List<SourceExercise>>(sourceDir.resolve("free-exercise-db.json").readText())
     val extras = LibraryJson.decodeLibrary(sourceDir.resolve("extras.json").readText())
-    val overridesFile = sourceDir.resolve("kind-overrides.json")
-    val overrides: Map<String, SetKind> =
-        if (overridesFile.exists()) Json.decodeFromString(overridesFile.readText()) else emptyMap()
+    val kinds = readOverrides<SetKind>(sourceDir.resolve("kind-overrides.json"))
+    val names = readOverrides<String>(sourceDir.resolve("name-overrides.json"))
 
     val kept = source.filter { it.category in keptCategories }
-    val unknownOverrides = overrides.keys - kept.map { it.id }.toSet()
-    require(unknownOverrides.isEmpty()) { "Kind overrides for unknown exercises: $unknownOverrides" }
+    val unknownOverrides = kinds.keys + names.keys - kept.map { it.id }.toSet()
+    require(unknownOverrides.isEmpty()) { "Overrides for unknown exercises: $unknownOverrides" }
     require(extras.all { it.id.startsWith("rr_") }) { "Every extra needs an id starting with rr_" }
 
-    val (mapped, dropped) = kept.map { it to it.toLibrary(overrides[it.id]) }.partition { it.second != null }
+    val (mapped, dropped) = kept.map { it to it.toLibrary(kinds[it.id], names[it.id]) }.partition { it.second != null }
     val library = (mapped.mapNotNull { it.second } + extras).sortedWith(compareBy({ it.name }, { it.id }))
     require(library.distinctBy { it.id }.size == library.size) { "Two exercises share an id" }
 
@@ -47,8 +46,12 @@ fun main(args: Array<String>) {
     println("Per kind: ${library.groupingBy { it.kind }.eachCount().toSortedMap()}")
 }
 
-private fun SourceExercise.toLibrary(kindOverride: SetKind?): LibraryExercise? {
+/** An optional file of corrections: source id -> value. */
+private inline fun <reified T> readOverrides(file: File): Map<String, T> =
+    if (file.exists()) Json.decodeFromString(file.readText()) else emptyMap()
+
+private fun SourceExercise.toLibrary(kindOverride: SetKind?, nameOverride: String?): LibraryExercise? {
     val group = primaryMuscles.firstOrNull()?.let(MuscleMapping::groupFor) ?: return null
     val kind = kindOverride ?: KindRules.kindFor(name, equipment)
-    return LibraryExercise(id.lowercase(), name, group, equipment, kind, instructions)
+    return LibraryExercise(id.lowercase(), nameOverride ?: name, group, equipment, kind, instructions)
 }
