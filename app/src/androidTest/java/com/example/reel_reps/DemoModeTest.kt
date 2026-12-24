@@ -10,6 +10,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
@@ -237,7 +238,9 @@ class DemoModeTest {
 
     @Test
     fun everyDemoValueOpensItsDestination() {
-        val expected = listOf("today" to "Today", "journal" to "Journal", "tank" to "Aquarium", "records" to "Records")
+        val expected = listOf(
+            "today" to "Today", "today-four" to "Today", "journal" to "Journal", "tank" to "Aquarium", "records" to "Records",
+        )
         for ((demo, title) in expected) {
             launch(demo).use {
                 waitForCentreButton("Start workout")
@@ -258,12 +261,33 @@ class DemoModeTest {
         }
     }
 
+    @Test
+    fun everyRecordsPageOpensUnderItsTab() {
+        for ((demo, title) in listOf("exercise-records" to "Lat Pulldown (Cable)")) {
+            launch(demo).use {
+                waitForCentreButton("Start workout")
+                compose.waitUntil(20_000) { signs() == listOf(title) }
+                assertEquals("selected for $demo", listOf("Records"), selectedDestinations())
+            }
+        }
+    }
+
+    @Test
+    fun theKitIsShownInPlaceOfTheApp() {
+        for ((demo, text) in listOf("kit" to "Small text on a plate", "kit-dialog" to "Discard this workout?")) {
+            launch(demo).use { scenario ->
+                compose.waitUntil(20_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals("shell for $demo", null, scenario.activity().shownContainer)
+            }
+        }
+    }
+
     /** The centre button counts too: it carries the same selected state as the four tabs. */
     private fun selectedDestinations(): List<String> =
-        texts(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true) and !isRoutineSlot)
+        texts(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true) and !isChoiceWithinAScreen)
 
-    /** Today's chosen routine is selected as well, but it is no destination. */
-    private val isRoutineSlot = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+    /** Today's chosen routine, the Records switch and its filters are selected as well, but no destinations. */
+    private val isChoiceWithinAScreen = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
 
     private fun texts(matcher: SemanticsMatcher): List<String> =
         compose.onAllNodes(matcher).fetchSemanticsNodes()

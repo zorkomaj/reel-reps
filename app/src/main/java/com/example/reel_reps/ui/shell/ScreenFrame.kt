@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.example.reel_reps.ui.pixel.Awning
 import com.example.reel_reps.ui.pixel.AwningStripe
 import com.example.reel_reps.ui.pixel.LocalPixelMetrics
+import com.example.reel_reps.ui.pixel.SIGN_MAX_WIDTH
 import com.example.reel_reps.ui.pixel.TileArt
 import com.example.reel_reps.ui.pixel.pixelTile
 
@@ -35,6 +36,7 @@ fun ScreenFrame(
     title: String,
     stripe: AwningStripe,
     trailing: @Composable () -> Unit = {},
+    signMaxWidth: Int = SIGN_MAX_WIDTH,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val top = statusBarHeight()
@@ -48,7 +50,7 @@ fun ScreenFrame(
                 ),
             content = content,
         )
-        Box(Modifier.padding(top = top)) { Awning(title, stripe, trailing) }
+        Box(Modifier.padding(top = top)) { Awning(title, stripe, signMaxWidth, trailing) }
     }
 }
 

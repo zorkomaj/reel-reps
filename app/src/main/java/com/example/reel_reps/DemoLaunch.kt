@@ -10,4 +10,6 @@ class DemoLaunch(
     val sheet: (@Composable () -> Unit)?,
     /** Creates a fresh container on the demo's own database file. */
     val prepare: suspend () -> AppContainer,
+    /** The route of a page to open on top of [openAt], once the container is ready. */
+    val openPage: (suspend (AppContainer) -> Any)? = null,
 )

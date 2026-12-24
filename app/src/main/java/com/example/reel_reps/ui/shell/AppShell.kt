@@ -35,6 +35,9 @@ import com.example.reel_reps.ui.pixel.BottomBar
 import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.pixel.WorkoutStatus
+import com.example.reel_reps.ui.records.RecordsRoute
+import com.example.reel_reps.ui.records.isInRecords
+import com.example.reel_reps.ui.records.recordsScreens
 import com.example.reel_reps.ui.today.TodayScreen
 import com.example.reel_reps.ui.today.TodayViewModel
 import com.example.reel_reps.ui.workout.WorkoutScreen
@@ -46,6 +49,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
@@ -53,7 +57,6 @@ import kotlinx.serialization.Serializable
 @Serializable private data object JournalRoute
 @Serializable private data object WorkoutRoute
 @Serializable private data object AquariumRoute
-@Serializable private data object RecordsRoute
 
 private val Dest.route: Any
     get() = when (this) {
@@ -61,17 +64,21 @@ private val Dest.route: Any
         Dest.JOURNAL -> JournalRoute
         Dest.WORKOUT -> WorkoutRoute
         Dest.AQUARIUM -> AquariumRoute
-        Dest.RECORDS -> RecordsRoute
+        Dest.RECORDS -> RecordsRoute()
     }
 
-/** The five screens with everything around them. [openAt] is shown first; back still leads to Today. */
+/**
+ * The five screens with everything around them. [openAt] is shown first; back still leads to Today.
+ * [openPage] names the route of a page to open on top of it.
+ */
 @Composable
-fun AppShell(container: AppContainer, openAt: Dest = Dest.TODAY) {
+fun AppShell(container: AppContainer, openAt: Dest = Dest.TODAY, openPage: (suspend (AppContainer) -> Any)? = null) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
     val navigator = remember(navController, scope) { Navigator(navController, scope) }
     val entry by navController.currentBackStackEntryAsState()
-    val current = Dest.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true } ?: Dest.TODAY
+    val current = Dest.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true }
+        ?: if (entry?.destination?.isInRecords() == true) Dest.RECORDS else Dest.TODAY
 
     Box(Modifier.fillMaxSize().sandGround()) {
         Screens(container, navController, navigator)
@@ -84,6 +91,10 @@ fun AppShell(container: AppContainer, openAt: Dest = Dest.TODAY) {
     var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!opened && openAt != Dest.TODAY) navigator.open(openAt)
+        if (!opened && openPage != null) {
+            // A test's composition goes on in the thread that woke it, and navigation needs the main one.
+            withContext(Dispatchers.Main) { navigator.openPage(openPage(container)) }
+        }
         opened = true
     }
 }
@@ -130,7 +141,7 @@ private fun Screens(container: AppContainer, navController: NavHostController, n
             )
         }
         composable<AquariumRoute> { ClosedKioskScreen("Aquarium", AwningStripe.Aquarium) }
-        composable<RecordsRoute> { ScreenFrame("Records", AwningStripe.Records) }
+        recordsScreens(container, navController, navigator::openPage)
     }
 }
 
@@ -144,6 +155,12 @@ private class Navigator(private val controller: NavHostController, private val s
     fun open(dest: Dest) {
         waiting?.cancel()
         controller.open(dest)
+    }
+
+    /** Opens the page of a [route] on top of the screen it belongs to. */
+    fun openPage(route: Any) {
+        waiting?.cancel()
+        controller.navigate(route) { launchSingleTop = true }
     }
 
     /** Opens [dest] when [condition] returns, unless that takes longer than [START_TIMEOUT_MS]. */

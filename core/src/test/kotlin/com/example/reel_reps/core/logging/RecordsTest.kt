@@ -140,4 +140,36 @@ class RecordsTest {
         assertEquals(ExerciseRecords(null, RecordEntry(60.0, timed(60), 200), emptyMap(), null, null, 2), r)
         assertNull(Records.compute(listOf(n(1, 100, timed(0)))).bestScore)
     }
+
+    @Test fun bestFigureOfWeightsIsTheEstimate() {
+        val r = Records.bestFigure(listOf(n(1, 100, wr(50.0, 3)), n(1, 200, wr(45.0, 12)), w(1, 300, wr(90.0, 9))))
+        val only = wr(45.0, 12)
+        assertEquals(RecordEntry(Scoring.score(only), only, 200), r)
+        assertEquals(0.0, Records.bestFigure(listOf(n(1, 100, wr(0.0, 10))))!!.value, 0.0)
+    }
+
+    @Test fun bestFigureOfBodyweightIsTheMostReps() {
+        val sets = listOf(n(1, 100, bw(20.0, 8)), n(1, 200, bw(null, 12)), n(2, 300, bw(5.0, 12)), n(3, 400, bw(5.0, 12)))
+        assertEquals(RecordEntry(12.0, bw(5.0, 12), 300), Records.bestFigure(sets))
+    }
+
+    @Test fun bestFigureOfTimedIsTheLongest() {
+        assertEquals(RecordEntry(60.0, timed(60), 200), Records.bestFigure(listOf(n(1, 100, timed(45)), n(2, 200, timed(60)))))
+    }
+
+    @Test fun bestFigureOfAssistedIsTheLowestAssistance() {
+        val sets = listOf(
+            n(1, 100, assisted(30.0, 15)),
+            n(2, 200, assisted(20.0, 5)),
+            n(3, 300, assisted(20.0, 7)),
+            n(4, 400, assisted(10.0, 0)), // not done
+            w(4, 500, assisted(5.0, 5)),
+        )
+        assertEquals(RecordEntry(20.0, assisted(20.0, 7), 300), Records.bestFigure(sets))
+    }
+
+    @Test fun nothingDoneHasNoBestFigure() {
+        assertNull(Records.bestFigure(emptyList()))
+        assertNull(Records.bestFigure(listOf(n(1, 100, timed(0)), n(1, 200, wr(45.0, null)), w(1, 300, wr(45.0, 10)))))
+    }
 }

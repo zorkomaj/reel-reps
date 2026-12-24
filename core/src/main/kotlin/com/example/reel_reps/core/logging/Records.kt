@@ -33,12 +33,34 @@ object Records {
         )
     }
 
+    /**
+     * The one number an exercise is known by, with the set that holds it: the estimated one-rep max,
+     * the most reps, the longest hold, or the lowest assistance, since less help is harder. Between
+     * equal numbers the better set counts, then the earliest.
+     */
+    fun bestFigure(sets: List<DatedSet>): RecordEntry? =
+        sets.filter { it.type == SetType.NORMAL && it.perf.wasDone() }
+            .sortedBy { it.atMs }
+            .map { it.entry(figure(it.perf)) }
+            .maxWithOrNull(
+                compareBy<RecordEntry> { if (it.perf.kind == SetKind.ASSISTED) -it.value else it.value }
+                    .thenBy { Scoring.score(it.perf) },
+            )
+
     /** The time and best score of each workout, oldest first. */
     fun trend(sets: List<DatedSet>): List<Pair<Long, Double>> =
         sets.filter { it.type == SetType.NORMAL }
             .groupBy { it.workoutId }.values
             .map { workout -> workout.maxOf { it.atMs } to workout.maxOf { Scoring.score(it.perf) } }
             .sortedBy { it.first }
+
+    private fun figure(p: SetPerf): Double = when (p.kind) {
+        SetKind.WEIGHT_REPS, SetKind.TIMED -> Scoring.score(p)
+        SetKind.BODYWEIGHT_REPS -> (p.reps ?: 0).toDouble()
+        SetKind.ASSISTED -> p.weightKg ?: 0.0
+    }
+
+    private fun SetPerf.wasDone(): Boolean = ((if (kind == SetKind.TIMED) durationSec else reps) ?: 0) > 0
 
     private fun bestRepsAtWeight(withReps: List<DatedSet>): Map<Double, RecordEntry> {
         val byWeight = mutableMapOf<Double, MutableList<RecordEntry>>()

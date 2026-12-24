@@ -79,12 +79,12 @@ class MainActivity : ComponentActivity() {
             // A test's composition goes on in the thread that woke it, and navigation needs the main one.
             value = withContext(Dispatchers.Main) { demo.prepare() }
         }
-        container?.let { demo.sheet?.invoke() ?: Shell(it, demo.openAt) }
+        container?.let { demo.sheet?.invoke() ?: Shell(it, demo.openAt, demo.openPage) }
     }
 
     @Composable
-    private fun Shell(container: AppContainer, openAt: Dest) {
+    private fun Shell(container: AppContainer, openAt: Dest, openPage: (suspend (AppContainer) -> Any)? = null) {
         SideEffect { shownContainer = container }
-        AppShell(container, openAt)
+        AppShell(container, openAt, openPage)
     }
 }
