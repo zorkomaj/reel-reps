@@ -18,12 +18,13 @@ object Scoring {
     }
 
     /**
-     * How [current] compares. [reference] is the previous score, null the first time ever.
+     * How [current] compares. A record needs only [allTimeBest]. [reference] is the previous score,
+     * null when there is none to compare with, such as the first time ever or after a long break.
      * [sessionNumber] counts the current session.
      */
     fun outcome(current: Double, reference: Double?, allTimeBest: Double?, sessionNumber: Int): Outcome = when {
-        reference == null -> Outcome.MATCHED
         allTimeBest != null && current > allTimeBest && sessionNumber >= MIN_SESSIONS_FOR_RECORD -> Outcome.RECORD
+        reference == null -> Outcome.MATCHED
         current > reference * (1 + MATCH_TOLERANCE) -> Outcome.BEAT
         current >= reference * (1 - MATCH_TOLERANCE) -> Outcome.MATCHED
         else -> Outcome.BELOW

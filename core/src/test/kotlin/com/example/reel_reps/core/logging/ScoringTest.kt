@@ -40,6 +40,11 @@ class ScoringTest {
         assertEquals(Outcome.BEAT, Scoring.outcome(81.0, 60.0, 80.0, 2))
     }
     @Test fun equalToBestIsNotARecord() { assertEquals(Outcome.BEAT, Scoring.outcome(80.0, 60.0, 80.0, 5)) }
+    @Test fun recordAfterALongBreakNeedsNoReference() {
+        assertEquals(Outcome.RECORD, Scoring.outcome(81.0, null, 80.0, 5))
+        assertEquals(Outcome.MATCHED, Scoring.outcome(81.0, null, 80.0, 2))
+    }
+    @Test fun noReferenceBelowTheBestIsMatched() { assertEquals(Outcome.MATCHED, Scoring.outcome(50.0, null, 80.0, 5)) }
     @Test fun xpValues() {
         assertEquals(listOf(10, 15, 20, 35), Outcome.values().map(Xp::forOutcome))
     }
