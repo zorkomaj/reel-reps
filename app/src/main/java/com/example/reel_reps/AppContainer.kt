@@ -9,6 +9,7 @@ import com.example.reel_reps.data.HevyImporter
 import com.example.reel_reps.data.LibrarySeeder
 import com.example.reel_reps.data.MeasurementRepository
 import com.example.reel_reps.data.RoutineRepository
+import com.example.reel_reps.data.WorkoutExporter
 import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.AppDatabase
@@ -45,6 +46,7 @@ class AppContainer(context: Context, databaseName: String = DATABASE_NAME) {
 
     val hevyImporter by lazy { HevyImporter(database, workoutWrites) { hevyAliases } }
     val backupManager by lazy { BackupManager(database, workoutWrites, System::currentTimeMillis) }
+    val workoutExporter by lazy { WorkoutExporter(workouts) { hevyAliases } }
 
     companion object {
         /** The owner's own data. */
