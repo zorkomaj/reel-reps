@@ -1,0 +1,199 @@
+[
+  {
+    "id": "rr_assisted_dip_machine",
+    "name": "Assisted Dip (Machine)",
+    "group": "ARMS",
+    "equipment": "machine",
+    "kind": "ASSISTED",
+    "instructions": [
+      "Set the amount of help on the weight stack: a higher number makes the dip easier.",
+      "Hold the parallel handles, straighten your arms and place your knees or feet on the support.",
+      "Bend your elbows and lower yourself until your upper arms are about level with the floor.",
+      "Push back up until your arms are straight."
+    ]
+  },
+  {
+    "id": "rr_assisted_pull_up_machine",
+    "name": "Assisted Pull-Up (Machine)",
+    "group": "BACK",
+    "equipment": "machine",
+    "kind": "ASSISTED",
+    "instructions": [
+      "Set the amount of help on the weight stack: a higher number makes the pull-up easier.",
+      "Take the overhead handles with your palms facing forward and place your knees or feet on the support.",
+      "From straight arms, pull your elbows down until your chin is level with your hands.",
+      "Lower yourself slowly until your arms are straight again."
+    ]
+  },
+  {
+    "id": "rr_back_extension_machine",
+    "name": "Back Extension (Machine)",
+    "group": "BACK",
+    "equipment": "machine",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Sit in the machine with your hips against the seat back and the pad across your upper back.",
+      "Keep your back flat and lean back against the pad until your body is nearly in line with your thighs.",
+      "Return slowly without letting the weight rest on the stack."
+    ]
+  },
+  {
+    "id": "rr_barbell_preacher_curl",
+    "name": "Barbell Preacher Curl",
+    "group": "ARMS",
+    "equipment": "barbell",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Sit at a preacher bench with the backs of your upper arms flat on the pad and hold a barbell with your palms up.",
+      "Curl the bar towards your shoulders without lifting your arms off the pad.",
+      "Lower it slowly until your arms are almost straight."
+    ]
+  },
+  {
+    "id": "rr_chest_fly_machine",
+    "name": "Chest Fly (Machine)",
+    "group": "CHEST",
+    "equipment": "machine",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Set the seat so the handles are level with your chest and sit with your back against the pad.",
+      "Hold the handles with your arms out to the sides and a slight bend in the elbows.",
+      "Bring your hands together in front of your chest in a wide arc, keeping the elbow angle the same.",
+      "Open your arms slowly until you feel a stretch across the chest."
+    ]
+  },
+  {
+    "id": "rr_glute_kickback_machine",
+    "name": "Glute Kickback (Machine)",
+    "group": "LEGS",
+    "equipment": "machine",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Lean your chest on the pad, hold the handles and place one foot against the foot plate.",
+      "Push the plate back until your hip is fully extended, without arching your lower back.",
+      "Return slowly, finish the set and change legs."
+    ]
+  },
+  {
+    "id": "rr_hip_thrust_machine",
+    "name": "Hip Thrust (Machine)",
+    "group": "LEGS",
+    "equipment": "machine",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Rest your upper back on the pad, place your feet flat on the platform and fasten the belt or pad across your hips.",
+      "Push through your heels and raise your hips until your thighs and torso form a straight line.",
+      "Squeeze your glutes, then lower your hips slowly."
+    ]
+  },
+  {
+    "id": "rr_horizontal_leg_press_machine",
+    "name": "Horizontal Leg Press (Machine)",
+    "group": "LEGS",
+    "equipment": "machine",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Sit with your back against the pad and place your feet shoulder width apart on the upright platform in front of you.",
+      "Push until your legs are almost straight, without locking your knees.",
+      "Bend your knees slowly to about a right angle and repeat."
+    ]
+  },
+  {
+    "id": "rr_iso_lateral_chest_press_machine",
+    "name": "Iso-Lateral Chest Press (Machine)",
+    "group": "CHEST",
+    "equipment": "machine",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Load both sides of the machine; its two arms move independently.",
+      "Set the seat so the handles are level with the middle of your chest and press your back into the pad.",
+      "Push the handles forward until your arms are almost straight, both together or one at a time.",
+      "Return slowly until you feel a stretch across the chest."
+    ]
+  },
+  {
+    "id": "rr_iso_lateral_low_row_machine",
+    "name": "Iso-Lateral Low Row (Machine)",
+    "group": "BACK",
+    "equipment": "machine",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Load both sides of the machine; its two arms move independently.",
+      "Sit with your chest against the pad and reach for the low handles.",
+      "Pull your elbows back past your sides, both together or one at a time, and squeeze your shoulder blades.",
+      "Let your arms straighten slowly."
+    ]
+  },
+  {
+    "id": "rr_lat_pulldown_cable",
+    "name": "Lat Pulldown (Cable)",
+    "group": "BACK",
+    "equipment": "cable",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Sit at the pulldown station with your thighs under the pads and hold the bar with your palms facing forward.",
+      "Lift your chest and pull the bar down to your upper chest, driving your elbows towards the floor.",
+      "Let the bar rise slowly until your arms are straight."
+    ]
+  },
+  {
+    "id": "rr_lateral_raise_machine",
+    "name": "Lateral Raise (Machine)",
+    "group": "SHOULDERS",
+    "equipment": "machine",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Set the seat so your shoulders line up with the pivots and rest your arms against the pads.",
+      "Raise your arms out to the sides until they are level with your shoulders.",
+      "Lower them slowly without letting the weight rest on the stack."
+    ]
+  },
+  {
+    "id": "rr_overhead_triceps_extension_cable",
+    "name": "Overhead Triceps Extension (Cable)",
+    "group": "ARMS",
+    "equipment": "cable",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Stand facing away from the pulley and hold the attachment behind your head with your elbows pointing up.",
+      "Keep your upper arms still and straighten your elbows until your arms are fully extended.",
+      "Bend your elbows slowly until you feel a stretch in the triceps."
+    ]
+  },
+  {
+    "id": "rr_seated_cable_row_straight_bar",
+    "name": "Seated Cable Row (Straight Bar)",
+    "group": "BACK",
+    "equipment": "cable",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Attach a straight bar to the low pulley, sit with your knees slightly bent and hold the bar with both hands.",
+      "Keep your torso upright and pull the bar to your stomach, squeezing your shoulder blades together.",
+      "Let your arms straighten slowly."
+    ]
+  },
+  {
+    "id": "rr_seated_row_machine",
+    "name": "Seated Row (Machine)",
+    "group": "BACK",
+    "equipment": "machine",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Set the seat so the handles are level with your chest and rest your chest against the pad.",
+      "Pull the handles towards you and squeeze your shoulder blades together.",
+      "Let your arms straighten slowly without letting the weight rest on the stack."
+    ]
+  },
+  {
+    "id": "rr_torso_rotation_machine",
+    "name": "Torso Rotation (Machine)",
+    "group": "CORE",
+    "equipment": "machine",
+    "kind": "WEIGHT_REPS",
+    "instructions": [
+      "Set the starting angle, sit or kneel in the machine and hold the handles or pads.",
+      "Turn against the resistance with your waist, keeping your movements slow.",
+      "Return under control, finish the set and change sides."
+    ]
+  }
+]
