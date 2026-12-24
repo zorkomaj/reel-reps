@@ -14,3 +14,12 @@ data class SetPerf(
     val reps: Int? = null,
     val durationSec: Int? = null,
 )
+
+/** One set of a [Session], which keeps its sets in logged order. */
+data class LoggedSet(val type: SetType, val perf: SetPerf)
+
+/** What was logged for one exercise in one workout. */
+data class Session(val workoutId: Long, val endedAtMs: Long, val sets: List<LoggedSet>)
+
+/** One set of one exercise, with the workout and time it belongs to. */
+data class DatedSet(val workoutId: Long, val atMs: Long, val type: SetType, val perf: SetPerf)

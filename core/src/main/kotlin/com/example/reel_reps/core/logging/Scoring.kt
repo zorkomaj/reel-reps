@@ -18,7 +18,7 @@ object Scoring {
     }
 
     /**
-     * How [current] compares. A record needs only [allTimeBest]. [reference] is the previous score,
+     * How [current] compares. A record needs no [reference]. [reference] is the previous score,
      * null when there is none to compare with, such as the first time ever or after a long break.
      * [sessionNumber] counts the current session.
      */
