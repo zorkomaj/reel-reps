@@ -24,6 +24,8 @@ import com.example.reel_reps.ui.backroom.ImportViewModel
 import com.example.reel_reps.ui.exercises.ExercisePickerScreen
 import com.example.reel_reps.ui.exercises.ExercisePickerViewModel
 import com.example.reel_reps.ui.exercises.ExercisesScreen
+import com.example.reel_reps.ui.measurements.MeasurementsScreen
+import com.example.reel_reps.ui.measurements.MeasurementsViewModel
 import com.example.reel_reps.ui.pixel.AwningStripe
 import com.example.reel_reps.ui.routines.RoutineEditorScreen
 import com.example.reel_reps.ui.routines.RoutineEditorViewModel
@@ -41,6 +43,7 @@ sealed interface SubPage
 @Serializable data object ExportPage : SubPage
 @Serializable data object ExercisesPage : SubPage
 @Serializable data object ImportPage : SubPage
+@Serializable data object MeasurementsPage : SubPage
 @Serializable data object RoutinesPage : SubPage
 @Serializable data object NewRoutinePage : SubPage
 @Serializable data class RoutinePage(val routineId: Long) : SubPage
@@ -75,6 +78,7 @@ internal fun NavGraphBuilder.subPages(
             onAbout = { openPage(AboutPage) },
             onExport = { openPage(ExportPage) },
             onBackup = { openPage(BackupPage) },
+            onMeasurements = { openPage(MeasurementsPage) },
             onImport = { openPage(ImportPage) },
         )
     }
@@ -108,6 +112,13 @@ internal fun NavGraphBuilder.subPages(
             onPicked = { if (leave(entry)) import.picked(it) },
             onBack = { leave(entry) },
             canCreate = false,
+        )
+    }
+    composable<MeasurementsPage> { entry ->
+        MeasurementsScreen(
+            vm = viewModel(factory = MeasurementsViewModel.factory(container, contentResolver())),
+            stripe = AwningStripe.Today,
+            onBack = { leave(entry) },
         )
     }
     composable<RoutinesPage> { entry ->

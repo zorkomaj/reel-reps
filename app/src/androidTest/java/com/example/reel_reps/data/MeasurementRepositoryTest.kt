@@ -38,4 +38,13 @@ class MeasurementRepositoryTest {
         measurements.delete(weights.first().id)
         assertEquals(listOf(81.0), measurements.observe("weight").first().map { it.value })
     }
+
+    @Test
+    fun observeAllShowsEveryMetricNewestFirst() = runTest {
+        measurements.upsert(NOW, "waist_cm", 85.0)
+        measurements.upsert(NOW + DAY_MS, "fat_percent", 17.0)
+        measurements.upsert(NOW, "weight_kg", 80.0)
+
+        assertEquals(listOf(17.0, 80.0, 85.0), measurements.observeAll().first().map { it.value })
+    }
 }

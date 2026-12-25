@@ -4,11 +4,13 @@ import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.data.ImportState
 import com.example.reel_reps.data.Resolution
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 
-/** A made-up Hevy file, for a demo's own container only. */
+/** A made-up Hevy file and made-up measurements, for a demo's own container only. */
 internal object DemoImport {
     private const val HEADER = "title,start_time,end_time,description,exercise_title,superset_id,exercise_notes," +
         "set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe"
@@ -57,5 +59,16 @@ internal object DemoImport {
         container.hevyImport.answer("Anchor Carry", Resolution.CreateCustom(MuscleGroup.CORE, SetKind.WEIGHT_REPS))
         container.hevyImport.state.first { it is ImportState.Choosing && it.canImport }
         container.hevyImport.import()
+    }
+
+    suspend fun measurements(container: AppContainer) {
+        val rows = listOf(
+            Triple("weight_kg", 78.4, 1L), Triple("waist_cm", 83.0, 1L), Triple("weight_kg", 78.9, 8L),
+            Triple("fat_percent", 17.5, 8L), Triple("weight_kg", 79.6, 15L),
+        )
+        for ((metric, value, daysAgo) in rows) {
+            val at = LocalDate.now().minusDays(daysAgo).atTime(LocalTime.NOON).atZone(ZoneId.systemDefault())
+            container.measurements.upsert(at.toInstant().toEpochMilli(), metric, value)
+        }
     }
 }

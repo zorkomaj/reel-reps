@@ -122,7 +122,7 @@ private fun Keys(
                 }
             }
             Row(horizontalArrangement = gap) {
-                if (mode == KeypadMode.Kg) {
+                if (mode.hasDecimals) {
                     Key(",", keyHeight, Modifier.weight(1f)) { onChange(entry.comma()) }
                 } else {
                     Spacer(Modifier.weight(1f))

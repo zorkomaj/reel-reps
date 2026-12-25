@@ -1,5 +1,6 @@
 package com.example.reel_reps.ui.pixel
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -18,11 +20,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
 /**
@@ -65,6 +71,23 @@ fun PixelForm(
 @Composable
 fun FormLabel(text: String) =
     PixelText(text, PixelType.s.copy(color = Pal.brown), Modifier.padding(top = 14.dp, bottom = 6.dp))
+
+/** A value of a [PixelForm] that is entered elsewhere: a tap opens that. [label] is for screen readers. */
+@Composable
+fun FormBox(label: String, value: String, onClick: () -> Unit) = Box(
+    Modifier
+        .fillMaxWidth()
+        .height(48.dp)
+        .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
+        .semantics {
+            contentDescription = label
+            stateDescription = value
+        }
+        .drawBehind { fieldFrame(Pal.sand, marked = false) },
+    contentAlignment = Alignment.Center,
+) {
+    PixelText(value, PixelType.l, maxLines = 1)
+}
 
 /** What is wrong with the part above it. */
 @Composable

@@ -288,6 +288,9 @@ interface MeasurementDao {
     @Query("SELECT * FROM measurement WHERE metric = :metric ORDER BY atMs DESC")
     fun observe(metric: String): Flow<List<MeasurementEntity>>
 
+    @Query("SELECT * FROM measurement ORDER BY atMs DESC, metric DESC")
+    fun observeAll(): Flow<List<MeasurementEntity>>
+
     @Query("SELECT * FROM measurement ORDER BY atMs, metric")
     suspend fun all(): List<MeasurementEntity>
 

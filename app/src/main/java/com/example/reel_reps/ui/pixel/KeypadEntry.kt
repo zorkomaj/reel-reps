@@ -3,14 +3,19 @@ package com.example.reel_reps.ui.pixel
 import com.example.reel_reps.core.logging.NumberEntry
 
 /** What a [Keypad] enters: its unit, and how far its two step keys go. */
-enum class KeypadMode(val unit: String, val step: Double) {
-    Kg("kg", 2.5),
+enum class KeypadMode(val unit: String, val step: Double, val hasDecimals: Boolean = false) {
+    Kg("kg", 2.5, hasDecimals = true),
     Reps("reps", 1.0),
-    Seconds("sec", 5.0);
+    Seconds("sec", 5.0),
+
+    // Measurements of the body.
+    BodyKg("kg", 0.1, hasDecimals = true),
+    Cm("cm", 0.5, hasDecimals = true),
+    Percent("%", 0.1, hasDecimals = true);
 
     /** Null if [text] is not a value of this kind. */
     fun parse(text: String): Double? =
-        if (this == Kg) NumberEntry.parseKg(text) else NumberEntry.parseReps(text)?.toDouble()
+        if (hasDecimals) NumberEntry.parseKg(text) else NumberEntry.parseReps(text)?.toDouble()
 }
 
 /** The number being typed. While it is [untouched], the first digit replaces it. */

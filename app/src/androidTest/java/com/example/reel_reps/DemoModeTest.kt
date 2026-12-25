@@ -372,6 +372,7 @@ class DemoModeTest {
             "import-working" to "Import from Hevy",
             "import-failed" to "In this file",
             "import-result" to "Import done",
+            "measurements" to "Measurements",
         )
         for ((demo, title) in expected) {
             launch(demo).use { scenario ->

@@ -1,18 +1,12 @@
 package com.example.reel_reps.ui
 
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
 import com.example.reel_reps.ui.shell.BackRoomPage
 import org.junit.Assert.assertEquals
 import org.junit.Test
-
-private val LATER = listOf("Body measurements")
 
 class BackRoomTest : PageTest() {
     private fun showBackRoom() {
@@ -23,26 +17,16 @@ class BackRoomTest : PageTest() {
     @Test
     fun listsEverythingInOrder() {
         showBackRoom()
-        val expected = listOf("Routines", "Exercises") + LATER + listOf("Import from Hevy", "Export for Hevy", "Backup", "About")
+        val expected = listOf(
+            "Routines", "Exercises", "Body measurements", "Import from Hevy", "Export for Hevy", "Backup", "About",
+        )
         val entries = expected.map { button(it).fetchSemanticsNode() }
         assertEquals(entries, entries.sortedBy { it.boundsInRoot.top })
-        for (text in expected) assertAtLeast48dp(button(text))
+        for (text in expected) assertAtLeast48dp(button(text).assertIsEnabled())
+        assertEquals("not there yet", 0, count(hasText("soon")))
         // The screen it was opened from stays the chosen one in the bottom bar.
         assertEquals(1, count(isSelected() and hasText("Today")))
     }
-
-    @Test
-    fun whatIsNotThereYetDoesNothing() {
-        showBackRoom()
-        for (text in LATER) {
-            button(text).assertIsNotEnabled().performTouchInput { click() }
-            compose.waitForIdle()
-            assertEquals("Back room", sign())
-        }
-    }
-
-    private fun sign() = compose.onAllNodes(isHeading()).fetchSemanticsNodes()
-        .minBy { it.boundsInRoot.top }.config[SemanticsProperties.Text].single().text
 
     @Test
     fun opensItsPagesAndBackGoesOneLevelUp() {
@@ -50,6 +34,8 @@ class BackRoomTest : PageTest() {
         val pages = listOf(
             "Routines" to "Routines",
             "Exercises" to "Exercises",
+            "Body measurements" to "Measurements",
+            "Import from Hevy" to "Import from Hevy",
             "Export for Hevy" to "Export",
             "Backup" to "Backup",
             "About" to "About",

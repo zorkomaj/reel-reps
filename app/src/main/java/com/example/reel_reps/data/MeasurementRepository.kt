@@ -10,6 +10,9 @@ class MeasurementRepository(db: AppDatabase) {
     /** Newest first. */
     fun observe(metric: String): Flow<List<MeasurementEntity>> = dao.observe(metric)
 
+    /** Of every metric, newest first. */
+    fun observeAll(): Flow<List<MeasurementEntity>> = dao.observeAll()
+
     /** There is one value per metric and time; a second one replaces it. */
     suspend fun upsert(atMs: Long, metric: String, value: Double) = dao.upsert(atMs, metric, value)
 

@@ -1,0 +1,53 @@
+package com.example.reel_reps.ui.measurements
+
+import com.example.reel_reps.core.logging.NumberEntry
+import com.example.reel_reps.ui.pixel.KeypadMode
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
+
+/** Kinds are stored under the column names of Hevy's export, so that both sources make one series. */
+const val BODYWEIGHT = "weight_kg"
+
+private val KNOWN = listOf(
+    BODYWEIGHT, "fat_percent", "neck_cm", "shoulder_cm", "chest_cm", "waist_cm", "hips_cm",
+    "left_bicep_cm", "right_bicep_cm", "left_thigh_cm", "right_thigh_cm", "left_calf_cm", "right_calf_cm",
+)
+
+/** What a column name ends with, and the unit that this means. */
+private val UNITS = mapOf("_kg" to "kg", "_lbs" to "lb", "_cm" to "cm", "_in" to "in", "_percent" to "%")
+
+private fun suffixOf(metric: String): String? = UNITS.keys.firstOrNull { metric.endsWith(it) }
+
+/** `Left bicep` for `left_bicep_cm`. */
+internal fun metricLabel(metric: String): String = when (val name = metric.removeSuffix(suffixOf(metric).orEmpty())) {
+    "weight" -> "Bodyweight"
+    "fat" -> "Body fat"
+    else -> name.replace('_', ' ').trim().replaceFirstChar { it.uppercase() }.ifEmpty { "(no name)" }
+}
+
+/** `80.5 kg`. A column without a known unit has none. */
+internal fun valueText(metric: String, value: Double): String =
+    listOfNotNull(NumberEntry.formatKg(value), UNITS[suffixOf(metric)]).joinToString(" ")
+
+/** Null for a kind whose unit the keypad does not know. */
+internal fun keypadFor(metric: String): KeypadMode? = when (suffixOf(metric)) {
+    "_kg" -> KeypadMode.BodyKg
+    "_cm" -> KeypadMode.Cm
+    "_percent" -> KeypadMode.Percent
+    else -> null
+}
+
+/** What can be added by hand: the usual kinds, then others that are [stored] already. */
+internal fun enterableMetrics(stored: Collection<String>): List<String> =
+    (KNOWN + stored.sorted()).distinct().filter { keypadFor(it) != null }
+
+/**
+ * A measurement of today was made [now], to the minute like Hevy's. For another day only the date
+ * is asked: it counts for noon, and a second value for that day replaces the first.
+ */
+internal fun measuredAtMs(date: LocalDate, now: ZonedDateTime): Long {
+    val at = if (date == now.toLocalDate()) now.truncatedTo(ChronoUnit.MINUTES) else date.atTime(LocalTime.NOON).atZone(now.zone)
+    return at.toInstant().toEpochMilli()
+}
