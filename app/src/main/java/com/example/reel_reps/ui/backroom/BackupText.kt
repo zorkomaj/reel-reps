@@ -34,14 +34,25 @@ internal fun failureText(failure: String, fileLeft: Boolean, olderLost: Boolean)
 
 internal fun workoutsText(count: Int) = if (count == 1) "1 workout" else "$count workouts"
 
+internal fun fishText(count: Int) = if (count == 0) "no fish" else "$count fish"
+
+/** For a file from before the game. */
+internal const val NO_FISH_IN_FILE =
+    "This backup is from before the fishing game, so it has no fish in it. If you restore it, the fish in the app are kept."
+
+internal const val FISH_KEPT = "The backup had no fish in it, so the ones in the app were kept."
+
+/** The fish are left out if the file knows nothing of them, so that nobody reads it as none. */
 internal fun contents(summary: BackupSummary, zone: ZoneId): List<Pair<String, String>> = buildList {
     add("Saved on" to momentText(summary.createdAtMs, zone))
     addAll(counts(summary.workouts, summary.sets, summary.routines, summary.customExercises, summary.measurements))
+    if (summary.hasGame) add("Fish" to "${summary.fish}")
     if (summary.hasWorkoutInProgress) add("Workout in progress" to "Yes")
 }
 
 internal fun contents(result: RestoreResult): List<Pair<String, String>> =
-    counts(result.workouts, result.sets, result.routines, result.customExercises, result.measurements)
+    counts(result.workouts, result.sets, result.routines, result.customExercises, result.measurements) +
+        ("Fish" to "${result.fish}")
 
 private fun counts(workouts: Int, sets: Int, routines: Int, ownExercises: Int, measurements: Int) = listOf(
     "Workouts" to "$workouts",
@@ -53,8 +64,9 @@ private fun counts(workouts: Int, sets: Int, routines: Int, ownExercises: Int, m
 
 /** [workoutInProgress] is the title of the one in the app now, if there is one. */
 internal fun replaceQuestion(summary: BackupSummary, workoutInProgress: String?, zone: ZoneId): String = listOfNotNull(
-    "Everything in the app is replaced with the backup of ${momentText(summary.createdAtMs, zone)}, " +
-        "which holds ${workoutsText(summary.workouts)}.",
+    "${if (summary.hasGame) "Everything in the app" else "Everything in the app but the fish"} is replaced with " +
+        "the backup of ${momentText(summary.createdAtMs, zone)}, which holds ${workoutsText(summary.workouts)}" +
+        "${if (summary.hasGame) " and ${fishText(summary.fish)}" else ""}.",
     workoutInProgress?.let { "The workout in progress, $it, is lost too." },
     "This cannot be undone.",
 ).joinToString(" ")

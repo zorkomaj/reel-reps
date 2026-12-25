@@ -2,25 +2,40 @@ package com.example.reel_reps.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.reel_reps.core.backup.Backup
+import com.example.reel_reps.core.backup.BackupCast
 import com.example.reel_reps.core.backup.BackupExercise
 import com.example.reel_reps.core.backup.BackupExerciseSettings
+import com.example.reel_reps.core.backup.BackupFish
 import com.example.reel_reps.core.backup.BackupFormatException
 import com.example.reel_reps.core.backup.BackupJson
 import com.example.reel_reps.core.backup.BackupMeasurement
 import com.example.reel_reps.core.backup.BackupRoutine
 import com.example.reel_reps.core.backup.BackupRoutineExercise
+import com.example.reel_reps.core.backup.BackupSet
+import com.example.reel_reps.core.backup.BackupStepDay
+import com.example.reel_reps.core.backup.BackupTankPlace
 import com.example.reel_reps.core.backup.BackupWorkout
 import com.example.reel_reps.core.backup.BackupWorkoutExercise
 import com.example.reel_reps.core.backup.BackupWorkoutStatus
+import com.example.reel_reps.core.game.CastResult
+import com.example.reel_reps.core.game.CastSource
+import com.example.reel_reps.core.game.CastState
+import com.example.reel_reps.core.game.Water
 import com.example.reel_reps.core.library.MuscleGroup
+import com.example.reel_reps.core.logging.Outcome
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.data.db.AppDatabase
 import com.example.reel_reps.data.db.ExerciseEntity
+import com.example.reel_reps.data.db.FishCatchEntity
+import com.example.reel_reps.data.db.GameCastEntity
+import com.example.reel_reps.data.db.GameMeta
 import com.example.reel_reps.data.db.MeasurementEntity
 import com.example.reel_reps.data.db.MetaEntity
 import com.example.reel_reps.data.db.RoutineWithExercises
 import com.example.reel_reps.data.db.SetEntryEntity
+import com.example.reel_reps.data.db.StepDayEntity
+import com.example.reel_reps.data.db.TankPlaceEntity
 import com.example.reel_reps.data.db.WorkoutEntity
 import com.example.reel_reps.data.db.WorkoutExerciseEntity
 import com.example.reel_reps.data.db.WorkoutSource
@@ -40,6 +55,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -103,7 +119,10 @@ class BackupManagerTest {
 
         val result = other.restore(text)
 
-        assertEquals(RestoreResult(customExercises = 2, routines = 2, workouts = 3, sets = 5, measurements = 2), result)
+        assertEquals(
+            RestoreResult(customExercises = 2, routines = 2, workouts = 3, sets = 5, measurements = 2, fish = 3, hasGame = true),
+            result,
+        )
         assertEquals(app.contents(), other.contents())
         assertEquals(listOf("Pull", "Push"), other.contents().routines.map { it.routine.name })
         // The number of the routine Pull, which is first in the list.
@@ -117,8 +136,11 @@ class BackupManagerTest {
         val text = app.export()
         app.fill()
 
-        assertEquals(BackupSummary(NOW, 0, 0, 0, 0, 0, hasWorkoutInProgress = false), app.inspect(text))
-        assertEquals(RestoreResult(0, 0, 0, 0, 0), app.restore(text))
+        assertEquals(
+            BackupSummary(NOW, 0, 0, 0, 0, 0, hasWorkoutInProgress = false, fish = 0, hasGame = true),
+            app.inspect(text),
+        )
+        assertEquals(RestoreResult(0, 0, 0, 0, 0, fish = 0, hasGame = true), app.restore(text))
         assertEquals(empty, app.contents())
     }
 
@@ -133,7 +155,7 @@ class BackupManagerTest {
         assertEquals(
             BackupSummary(
                 createdAtMs = NOW, customExercises = 2, routines = 2, workouts = 3, sets = 5, measurements = 2,
-                hasWorkoutInProgress = true,
+                hasWorkoutInProgress = true, fish = 3, hasGame = true,
             ),
             other.inspect(text),
         )
@@ -194,9 +216,14 @@ class BackupManagerTest {
         val ids = app.workouts.all().map { it.workout.id }
 
         val finished = BackupWorkout(title = "W", endedAtMs = 1, status = BackupWorkoutStatus.FINISHED)
+        val oneSet = BackupWorkout(exercises = listOf(BackupWorkoutExercise("squat", sets = listOf(BackupSet()))))
+        val fish = BackupFish(
+            order = 1, speciesId = "a", water = Water.LAKE, source = CastSource.SET, lengthMm = 1, shiny = false,
+            trophy = false, fullRest = false, atMs = 1, epochDay = 1,
+        )
         val refused = mapOf(
             "cut short" to before.take(before.length / 2),
-            "format 2" to """{"format": 2}""",
+            "format 3" to """{"format": 3}""",
             "squat" to json(Backup(exercises = listOf(custom("squat")))),
             "twice" to json(Backup(exercises = listOf(custom("twice"), custom("twice")))),
             "routines" to json(Backup(routines = listOf(BackupRoutine(1), BackupRoutine(1)))),
@@ -206,6 +233,21 @@ class BackupManagerTest {
             "import" to json(Backup(workouts = listOf(finished.copy(importKey = "k"), finished.copy(importKey = "k")))),
             "measurements" to json(Backup(measurements = List(2) { BackupMeasurement(NOW, "waist_cm", 80.0 + it) })),
             "workouts" to """{"format": 1}""",
+            "lacks casts, stepDays, tank" to JsonObject(
+                Json.parseToJsonElement(before).jsonObject - setOf("casts", "stepDays", "tank"),
+            ).toString(),
+            "number 4" to json(Backup(casts = listOf(cast(4), cast(4)))),
+            "the same set" to json(
+                Backup(workouts = listOf(oneSet), casts = listOf(cast(1, 0, 0, 0), cast(2, 0, 0, 0))),
+            ),
+            "steps of a day" to json(Backup(stepDays = List(2) { BackupStepDay(5, it, true, 0, 0, 0) })),
+            "aquarium has no fish" to json(Backup(casts = listOf(cast(1)), tank = listOf(BackupTankPlace(0, 1)))),
+            "same place in the aquarium" to json(
+                Backup(casts = listOf(cast(1, fish = fish), cast(2, fish = fish)), tank = List(2) { BackupTankPlace(3, it + 1L) }),
+            ),
+            "aquarium twice" to json(
+                Backup(casts = listOf(cast(1, fish = fish)), tank = List(2) { BackupTankPlace(it, 1) }),
+            ),
             "lacks routines" to JsonObject(Json.parseToJsonElement(before).jsonObject - "routines").toString(),
         )
         for ((reason, text) in refused) {
@@ -214,6 +256,139 @@ class BackupManagerTest {
         }
         assertEquals(before, app.export())
         assertEquals(ids, app.workouts.all().map { it.workout.id })
+    }
+
+    /** Every way in which the place of a cast can be wrong. The last ones are right. */
+    @Test
+    fun aCastOfASetThatIsNotInTheFileIsRefused() = runTest {
+        app.seeded()
+        app.fill()
+        val before = app.contents()
+        val workout = BackupWorkout(exercises = listOf(BackupWorkoutExercise("squat", sets = listOf(BackupSet()))))
+        fun file(cast: BackupCast) = json(Backup(workouts = listOf(workout), casts = listOf(cast)))
+
+        val wrong = listOf(
+            cast(1, 1), cast(1, -1), cast(1, 0, 1, 0), cast(1, 0, 0, 1), cast(1, 0, 0, -1),
+            cast(1, 0, 0, null), cast(1, 0, null, 0), cast(1, null, 0, 0),
+        )
+        for (cast in wrong) {
+            val message = app.refusalOf(file(cast))
+            assertTrue("$cast: $message", "a cast belongs to a set or workout that is not in it" in message)
+        }
+        assertEquals(before, app.contents())
+        for (cast in listOf(cast(1), cast(1, 0), cast(1, 0, 0, 0))) app.restore(file(cast))
+        assertEquals(app.onlySet().id, app.db.gameBackupDao().casts().single().setId)
+    }
+
+    /**
+     * A table that is added later fails here until it is in [fill], and with it in [contents], and so
+     * in the round trip above.
+     */
+    @Test
+    fun noTableIsForgotten() = runTest {
+        app.seeded()
+        app.fill()
+        val internal = setOf("android_metadata", "room_master_table", "sqlite_sequence")
+        val db = app.db.openHelper.writableDatabase
+        val tables = db.query("SELECT name FROM sqlite_master WHERE type = 'table'").use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        } - internal
+        assertEquals(
+            setOf(
+                "exercise", "routine", "routine_exercise", "workout", "workout_exercise", "set_entry", "measurement", "meta",
+                "game_cast", "fish_catch", "step_day", "tank_place",
+            ),
+            tables,
+        )
+        for (table in tables) {
+            db.query("SELECT COUNT(*) FROM $table").use {
+                it.moveToFirst()
+                assertTrue("$table is empty", it.getInt(0) > 0)
+            }
+        }
+    }
+
+    /** Nothing is lost by going back and forth: the second file is the first one. */
+    @Test
+    fun aRestoredAppWritesTheSameFile() = runTest {
+        app.seeded()
+        app.fill()
+        val text = app.export()
+        val other = App().seeded()
+        other.fill() // has a game of its own, which goes
+
+        other.restore(text)
+
+        // The routines have other ids, and nothing else may differ.
+        fun String.withoutRoutineIds() = BackupJson.decode(this).let { backup ->
+            backup.copy(
+                routines = backup.routines.map { it.copy(id = 0) },
+                workouts = backup.workouts.map { it.copy(routineId = it.routineId?.let { 0 }) },
+            )
+        }
+        assertEquals(text.withoutRoutineIds(), other.export().withoutRoutineIds())
+    }
+
+    @Test
+    fun theNextCastRollsTheSameDiceAfterARestore() = runTest {
+        app.seeded()
+        app.fill()
+        val text = app.export()
+        val other = App().seeded()
+        other.db.metaDao().put(MetaEntity(GameMeta.SEED, "5"))
+        other.restore(text)
+        assertEquals(SEED, other.db.metaDao().get(GameMeta.SEED))
+        assertEquals("990", other.db.metaDao().get(GameMeta.STEPS_SINCE))
+        assertEquals(app.db.gameDao().nextSerial(), other.db.gameDao().nextSerial())
+    }
+
+    @Test
+    fun aSeedThatIsNoNumberIsLeftOut() = runTest {
+        app.seeded()
+        app.fill()
+        app.restore(json(Backup(meta = mapOf(GameMeta.SEED to "dice", GameMeta.STEPS_SINCE to "17"))))
+        assertNull(app.db.metaDao().get(GameMeta.SEED))
+        assertEquals("17", app.db.metaDao().get(GameMeta.STEPS_SINCE))
+    }
+
+    /** From before the game. Its casts, fish, steps and aquarium stay, but its sets are gone. */
+    @Test
+    fun aFileOfFormat1KeepsTheGame() = runTest {
+        app.seeded()
+        app.fill()
+        val dao = app.db.gameBackupDao()
+        val casts = dao.casts()
+        val kept = listOf(dao.catches(), dao.stepDays(), dao.tank())
+        assertTrue(casts.any { it.state == CastState.WAITING })
+
+        val other = App().seeded()
+        other.workouts.logSession("squat", NOW, 100.0 to 5)
+        val whole = Json.parseToJsonElement(other.export()).jsonObject
+        val text = JsonObject(
+            whole - setOf("casts", "stepDays", "tank") +
+                mapOf("format" to JsonPrimitive(1), "meta" to JsonObject(mapOf(GameMeta.SEED to JsonPrimitive("5")))),
+        ).toString()
+
+        assertEquals(
+            BackupSummary(NOW, 0, 0, 1, 1, 0, hasWorkoutInProgress = false, fish = 0, hasGame = false),
+            app.inspect(text),
+        )
+        assertEquals(casts, dao.casts())
+        assertEquals(RestoreResult(0, 0, 1, 1, 0, fish = 3, hasGame = false), app.restore(text))
+
+        assertEquals(
+            casts.map {
+                it.copy(
+                    setId = null, workoutId = null,
+                    state = if (it.state == CastState.WAITING) CastState.WITHDRAWN else it.state,
+                )
+            },
+            dao.casts(),
+        )
+        assertEquals(kept, listOf(dao.catches(), dao.stepDays(), dao.tank()))
+        assertEquals(SEED, app.db.metaDao().get(GameMeta.SEED))
+        assertEquals("990", app.db.metaDao().get(GameMeta.STEPS_SINCE))
+        assertEquals(other.contents().workouts, app.contents().workouts)
     }
 
     @Test
@@ -256,19 +431,27 @@ class BackupManagerTest {
         app.seeded()
         app.fill()
         val before = app.export()
-        app.db.openHelper.writableDatabase.execSQL(
-            "CREATE TRIGGER fail_last BEFORE INSERT ON measurement BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-        )
+        val contents = app.contents()
+        val casts = app.db.gameBackupDao().casts()
+        // The aquarium is written last, long after the old workouts and casts are gone.
+        for (table in listOf("measurement", "tank_place")) {
+            app.db.openHelper.writableDatabase.execSQL(
+                "CREATE TRIGGER fail_last BEFORE INSERT ON $table BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+            )
 
-        var failed = false
-        try {
-            app.restore(before)
-        } catch (_: Exception) {
-            failed = true
+            var failed = false
+            try {
+                app.restore(before)
+            } catch (_: Exception) {
+                failed = true
+            }
+
+            assertTrue(table, failed)
+            assertEquals(before, app.export())
+            assertEquals(contents, app.contents())
+            assertEquals("ids and all", casts, app.db.gameBackupDao().casts())
+            app.db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_last")
         }
-
-        assertTrue(failed)
-        assertEquals(before, app.export())
     }
 
     @Test
@@ -398,7 +581,84 @@ class BackupManagerTest {
 
         measurements.upsert(NOW, "weight_kg", 80.5)
         measurements.upsert(NOW, "waist_cm", 85.0)
+        fillGame()
         return custom
+    }
+
+    /**
+     * Casts in every state, of every result, and with every kind of link: to a set, to a workout whose
+     * set was removed, and to nothing. Needs the workouts of [fill].
+     */
+    private suspend fun App.fillGame() {
+        val finished = workouts.all().first { it.workout.title == "Session" }
+        val current = workouts.all().first { it.workout.title == "Today" }
+        val (first, second) = finished.exercises.single().sets
+        val (ticked, open) = current.exercises.single().sets
+        val dao = db.gameBackupDao()
+        val nothing = GameCastEntity(
+            serial = 1, source = CastSource.SET, water = Water.COAST, setId = first.id, workoutId = finished.workout.id,
+            exerciseId = "bench", epochDay = 999, atMs = NOW - DAY_MS, outcome = Outcome.BELOW, xp = 2, state = CastState.LANDED,
+            result = CastResult.FISH, baited = false, landedWater = Water.COAST, speciesId = "fish_a", sizeRoll = 0.1 + 0.2,
+            shiny = false,
+        )
+        val rolledNothing = nothing.copy(landedWater = null, speciesId = null, sizeRoll = null)
+        val casts = listOf(
+            nothing,
+            rolledNothing.copy(serial = 2, setId = second.id, outcome = Outcome.MATCHED, xp = 3, result = CastResult.NO_BITE),
+            // Its set was removed.
+            rolledNothing.copy(serial = 3, setId = null, result = CastResult.NOT_CAST),
+            // Its workout was deleted, and the exercise is not in the library any more.
+            nothing.copy(
+                serial = 4, water = Water.LAKE, setId = null, workoutId = null, exerciseId = "gone", outcome = Outcome.RECORD,
+                xp = 6, baited = true, landedWater = Water.HIDDEN, speciesId = "fish_b", sizeRoll = 0.97, shiny = true,
+            ),
+            // Un-ticked before it landed. The number before it is missing.
+            nothing.copy(
+                serial = 6, water = Water.LAKE, setId = open.id, workoutId = current.workout.id, exerciseId = null,
+                epochDay = 1_000, atMs = NOW, outcome = Outcome.BEAT, xp = 4, state = CastState.WITHDRAWN,
+            ),
+            nothing.copy(
+                serial = 7, water = Water.LAKE, setId = ticked.id, workoutId = current.workout.id, epochDay = 1_000,
+                atMs = NOW + 1, state = CastState.WAITING, speciesId = "fish_c",
+            ),
+            nothing.copy(
+                serial = 8, source = CastSource.STEPS, water = Water.OPEN_SEA, setId = null, workoutId = null, exerciseId = null,
+                xp = 0, landedWater = Water.OPEN_SEA, speciesId = "fish_a", sizeRoll = 0.0,
+            ),
+            rolledNothing.copy(
+                serial = 9, source = CastSource.STEPS, water = Water.OPEN_SEA, setId = null, workoutId = null, exerciseId = null,
+                xp = 0, result = CastResult.FISHED_OUT,
+            ),
+        )
+        val ids = casts.map { it.serial }.zip(dao.insertCasts(casts)).toMap()
+        val fish = FishCatchEntity(
+            castId = ids.getValue(1), speciesId = "fish_a", water = Water.COAST, source = CastSource.SET, exerciseId = "bench",
+            lengthMm = 310, shiny = false, trophy = false, fullRest = false, atMs = NOW - DAY_MS + 90_000, epochDay = 999,
+            bestBeforeMm = null, seen = true,
+        )
+        // The cast from steps landed before one with a lower number, and one landed after midnight.
+        val catches = dao.insertCatches(
+            listOf(
+                fish,
+                fish.copy(
+                    castId = ids.getValue(8), water = Water.OPEN_SEA, source = CastSource.STEPS, exerciseId = null,
+                    lengthMm = 290, bestBeforeMm = 310, seen = false,
+                ),
+                fish.copy(
+                    castId = ids.getValue(4), speciesId = "fish_b", water = Water.HIDDEN, exerciseId = "gone", lengthMm = 1_204,
+                    shiny = true, trophy = true, fullRest = true, atMs = NOW + 5, epochDay = 1_000,
+                ),
+            ),
+        )
+        dao.insertStepDays(
+            listOf(
+                StepDayEntity(epochDay = 990, steps = 12_345, counts = false, castsMade = 0, baitEarned = 0, xp = 0),
+                StepDayEntity(epochDay = 999, steps = 9_000, counts = true, castsMade = 2, baitEarned = 1, xp = 18),
+            ),
+        )
+        dao.insertTank(listOf(TankPlaceEntity(place = 0, catchId = catches[2]), TankPlaceEntity(place = 4, catchId = catches[0])))
+        db.metaDao().put(MetaEntity(GameMeta.SEED, SEED))
+        db.metaDao().put(MetaEntity(GameMeta.STEPS_SINCE, "990"))
     }
 
     /** Starts a workout with one set that is not done, and returns the set's id. */
@@ -428,18 +688,36 @@ class BackupManagerTest {
         return messages[1]
     }
 
-    /** All that the owner has entered, in the order the app shows it. */
+    /** All that the owner has entered and caught, in the order the app shows it. */
     private data class Contents(
         val exercises: List<ExerciseEntity>,
         val routines: List<RoutineWithExercises>,
         val workouts: List<WorkoutWithExercises>,
         val measurements: List<MeasurementEntity>,
+        val casts: List<GameCastEntity>,
+        val catches: List<FishCatchEntity>,
+        val stepDays: List<StepDayEntity>,
+        val tank: List<TankPlaceEntity>,
+        val gameMeta: Map<String, String>,
     )
 
-    /** The whole rows. Only generated ids are changed: a routine has its number in the list, the rest none. */
+    /**
+     * The whole rows. Only generated ids are changed: routines, workouts and sets have their number in
+     * the order of the lists, a cast its serial number, a fish its place in the order of landing, and
+     * the rest none.
+     */
     private suspend fun App.contents(): Contents {
         val routines = routines.observeAll().first()
         val numbers = routines.withIndex().associate { (index, item) -> item.routine.id to index.toLong() }
+        val stored = workouts.all()
+        val workoutNumbers = stored.withIndex().associate { (index, item) -> item.workout.id to index.toLong() }
+        val setNumbers = stored.flatMap { it.exercises }.flatMap { it.sets }.withIndex()
+            .associate { (index, set) -> set.id to index.toLong() }
+        val game = db.gameBackupDao()
+        val casts = game.casts()
+        val serials = casts.associate { it.id to it.serial }
+        val catches = game.catches()
+        val catchNumbers = catches.withIndex().associate { (index, fish) -> fish.id to index.toLong() }
         return Contents(
             exercises = db.exerciseDao().all(),
             routines = routines.map { item ->
@@ -448,7 +726,7 @@ class BackupManagerTest {
                     exercises = item.exercises.map { it.copy(entry = it.entry.copy(id = 0, routineId = 0)) },
                 )
             },
-            workouts = workouts.all().map { item ->
+            workouts = stored.map { item ->
                 item.copy(
                     workout = item.workout.copy(id = 0, routineId = item.workout.routineId?.let(numbers::getValue)),
                     exercises = item.exercises.map { exercise ->
@@ -460,10 +738,32 @@ class BackupManagerTest {
                 )
             },
             measurements = db.measurementDao().all().map { it.copy(id = 0) },
+            casts = casts.map {
+                it.copy(
+                    id = it.serial,
+                    setId = it.setId?.let(setNumbers::getValue),
+                    workoutId = it.workoutId?.let(workoutNumbers::getValue),
+                )
+            },
+            catches = catches.map { it.copy(id = catchNumbers.getValue(it.id), castId = serials.getValue(it.castId)) },
+            stepDays = game.stepDays(),
+            tank = game.tank().map { it.copy(catchId = catchNumbers.getValue(it.catchId)) },
+            gameMeta = db.metaDao().all().associate { it.key to it.value }.filterKeys { it.startsWith("game_") || it.startsWith("steps_") },
         )
     }
 
     private fun json(backup: Backup) = BackupJson.encode(backup)
 
     private fun custom(id: String) = BackupExercise(id, "Custom", MuscleGroup.CORE)
+
+    private fun cast(serial: Long, workout: Int? = null, exercise: Int? = null, set: Int? = null, fish: BackupFish? = null) =
+        BackupCast(
+            serial = serial, source = CastSource.SET, water = Water.LAKE, workoutIndex = workout, exerciseIndex = exercise,
+            setIndex = set, epochDay = 1, atMs = 1, outcome = Outcome.MATCHED, xp = 3, state = CastState.LANDED,
+            result = CastResult.FISH, fish = fish,
+        )
+
+    private companion object {
+        const val SEED = "-6148914691236517206"
+    }
 }

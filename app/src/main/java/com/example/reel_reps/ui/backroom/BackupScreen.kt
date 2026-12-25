@@ -67,7 +67,7 @@ fun BackupScreen(vm: BackupViewModel, stripe: AwningStripe, onBack: () -> Unit) 
 @Composable
 private fun SavePlate(state: BackupState, noPicker: Boolean, vm: BackupViewModel, onSave: () -> Unit) =
     Plate("Save a backup") {
-        Paragraph("One file with your workouts, routines, own exercises, machine settings and measurements. Keep a copy somewhere else than on this phone.")
+        Paragraph("One file with your workouts, fish, routines, own exercises, machine settings and measurements. Keep a copy somewhere else than on this phone.")
         PlateButton(if (state == BackupState.Saving) "Saving..." else "Save backup", onSave, enabled = !state.isBusy, ButtonVariant.Go)
         when (state) {
             is BackupState.Saved -> {
@@ -91,6 +91,7 @@ private fun RestorePlate(state: BackupState, noPicker: Boolean, vm: BackupViewMo
             is BackupState.Read -> {
                 Outcome("This backup holds:")
                 Contents(contents(state.summary, vm.zone))
+                if (!state.summary.hasGame) Paragraph(NO_FISH_IN_FILE)
                 PlateButton("Restore this backup", vm::ask, variant = ButtonVariant.Go)
             }
             is BackupState.Refused -> {
@@ -100,6 +101,7 @@ private fun RestorePlate(state: BackupState, noPicker: Boolean, vm: BackupViewMo
             is BackupState.Restored -> {
                 Outcome("Restored. The app now holds:")
                 Contents(contents(state.result))
+                if (!state.result.hasGame) Paragraph(FISH_KEPT)
             }
             else -> if (noPicker) Problem(NO_PICKER)
         }

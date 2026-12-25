@@ -1,12 +1,19 @@
 package com.example.reel_reps.core.backup
 
+import com.example.reel_reps.core.game.CastResult
+import com.example.reel_reps.core.game.CastSource
+import com.example.reel_reps.core.game.CastState
+import com.example.reel_reps.core.game.Water
 import com.example.reel_reps.core.library.MuscleGroup
+import com.example.reel_reps.core.logging.Outcome
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -70,6 +77,45 @@ class BackupModelTest {
             ),
         ),
         measurements = listOf(BackupMeasurement(atMs = 500, metric = "neck_cm", value = 33.25)),
+        casts = listOf(
+            BackupCast(
+                serial = 4,
+                source = CastSource.STEPS,
+                water = Water.OPEN_SEA,
+                workoutIndex = 1,
+                exerciseIndex = 2,
+                setIndex = 3,
+                exerciseId = "custom_1",
+                epochDay = 20_000,
+                atMs = 1_200,
+                outcome = Outcome.RECORD,
+                xp = 9,
+                state = CastState.WITHDRAWN,
+                result = CastResult.FISH,
+                baited = true,
+                landedWater = Water.HIDDEN,
+                speciesId = "fish_a",
+                sizeRoll = 0.1 + 0.2,
+                shiny = true,
+                fish = BackupFish(
+                    order = 6,
+                    speciesId = "fish_b",
+                    water = Water.REEF,
+                    source = CastSource.STEPS,
+                    exerciseId = "custom_2",
+                    lengthMm = 310,
+                    shiny = true,
+                    trophy = true,
+                    fullRest = true,
+                    atMs = 1_300,
+                    epochDay = 20_001,
+                    bestBeforeMm = 290,
+                    seen = false,
+                ),
+            ),
+        ),
+        stepDays = listOf(BackupStepDay(epochDay = 20_002, steps = 8_100, counts = true, castsMade = 2, baitEarned = 1, xp = 16)),
+        tank = listOf(BackupTankPlace(place = 5, castSerial = 4)),
         meta = mapOf("library_version" to "12-ab"),
     )
 
@@ -99,8 +145,8 @@ class BackupModelTest {
     }
 
     @Test fun newerFormatIsRefused() {
-        val message = refusal("""{"format": 2, "createdAtMs": 5}""").message.orEmpty()
-        assertTrue(message, "format 2" in message && "format 1" in message)
+        val message = refusal("""{"format": 3, "createdAtMs": 5}""").message.orEmpty()
+        assertTrue(message, "format 3" in message && "format 2" in message)
     }
 
     @Test fun garbageIsRefused() {
@@ -207,15 +253,49 @@ class BackupModelTest {
 
     /** An app that wrote a file wrote all of these, so a file without one is not whole. */
     @Test fun aFileWithoutOneOfItsListsIsRefusedByName() {
-        val keys = listOf("createdAtMs", "exercises", "exerciseSettings", "routines", "workouts", "measurements", "meta")
+        val older = listOf("createdAtMs", "exercises", "exerciseSettings", "routines", "workouts", "measurements", "meta")
+        val keys = older + listOf("casts", "stepDays", "tank")
         val whole = Json.parseToJsonElement(BackupJson.encode(Backup())).jsonObject
         assertEquals(keys.toSet() + "format", whole.keys)
         for (key in keys) {
             val message = refusal(JsonObject(whole - key).toString()).message.orEmpty()
             assertTrue("$key: $message", message.endsWith("it lacks $key."))
         }
-        val message = refusal("""{"format": 1}""").message.orEmpty()
+        val message = refusal("""{"format": 2}""").message.orEmpty()
         assertTrue(message, keys.all { it in message })
+        val olderMessage = refusal("""{"format": 1}""").message.orEmpty()
+        assertTrue(olderMessage, olderMessage.endsWith("it lacks ${older.joinToString()}."))
+    }
+
+    @Test fun aFileFromBeforeTheGameIsReadAndSaysSo() {
+        val whole = Json.parseToJsonElement(BackupJson.encode(Backup(createdAtMs = 5))).jsonObject
+        val older = JsonObject(whole - setOf("casts", "stepDays", "tank") + ("format" to JsonPrimitive(1)))
+        val backup = BackupJson.decode(older.toString())
+        assertEquals(Backup(format = 1, createdAtMs = 5), backup)
+        assertFalse(backup.hasGame)
+        assertTrue(Backup().hasGame)
+    }
+
+    /** Of a cast, only what a cast need not have may be missing. */
+    @Test fun missingFieldsOfACastTakeTheirDefaults() {
+        val cast = """
+            {"serial": 1, "source": "SET", "water": "LAKE", "epochDay": 2, "atMs": 3, "outcome": "BEAT", "xp": 4,
+             "state": "LANDED", "result": "FISH", "fish": {"order": 1, "speciesId": "a", "water": "LAKE", "source": "SET",
+             "lengthMm": 5, "shiny": false, "trophy": false, "fullRest": false, "atMs": 6, "epochDay": 7}}
+        """.trimIndent()
+        val text = BackupJson.encode(Backup()).replace("\"casts\": []", "\"casts\": [$cast]")
+        val expected = BackupCast(
+            serial = 1, source = CastSource.SET, water = Water.LAKE, workoutIndex = null, exerciseIndex = null, setIndex = null,
+            exerciseId = null, epochDay = 2, atMs = 3, outcome = Outcome.BEAT, xp = 4, state = CastState.LANDED,
+            result = CastResult.FISH, baited = false, landedWater = null, speciesId = null, sizeRoll = null, shiny = false,
+            fish = BackupFish(
+                order = 1, speciesId = "a", water = Water.LAKE, source = CastSource.SET, exerciseId = null, lengthMm = 5,
+                shiny = false, trophy = false, fullRest = false, atMs = 6, epochDay = 7, bestBeforeMm = null, seen = true,
+            ),
+        )
+        assertEquals(listOf(expected), BackupJson.decode(text).casts)
+        assertNotNull(refusal(text.replace("\"serial\": 1,", "")).cause)
+        assertNotNull(refusal(text.replace("\"LANDED\"", "\"LOST\"")).cause)
     }
 
     /**
@@ -413,8 +493,141 @@ class BackupModelTest {
             measurements = listOf(BackupMeasurement(atMs = 500, metric = "neck_cm", value = 33.25)),
             meta = mapOf("library_version" to "12-ab"),
         )
+        // The text above is what the app wrote before it had the game. Such files are still read.
+        assertEquals(backup.copy(format = 1), BackupJson.decode(text))
+        val written = text.replace("\"format\": 1", "\"format\": 2")
+            .replace("    \"meta\": {", "    \"casts\": [],\n    \"stepDays\": [],\n    \"tank\": [],\n    \"meta\": {")
+        assertEquals(written, BackupJson.encode(backup))
+        assertEquals(backup, BackupJson.decode(written))
+    }
+
+    /** The same for the game. */
+    @Test fun theWrittenTextOfTheGameNeverChanges() {
+        val text = """
+            {
+                "format": 2,
+                "createdAtMs": 5,
+                "exercises": [],
+                "exerciseSettings": [],
+                "routines": [],
+                "workouts": [],
+                "measurements": [],
+                "casts": [
+                    {
+                        "serial": 4,
+                        "source": "SET",
+                        "water": "LAKE",
+                        "workoutIndex": 1,
+                        "exerciseIndex": 2,
+                        "setIndex": 3,
+                        "exerciseId": "bundled",
+                        "epochDay": 20000,
+                        "atMs": 1200,
+                        "outcome": "RECORD",
+                        "xp": 9,
+                        "state": "LANDED",
+                        "result": "FISH",
+                        "baited": true,
+                        "landedWater": "HIDDEN",
+                        "speciesId": "fish_a",
+                        "sizeRoll": 0.25,
+                        "shiny": true,
+                        "fish": {
+                            "order": 6,
+                            "speciesId": "fish_a",
+                            "water": "HIDDEN",
+                            "source": "SET",
+                            "exerciseId": "bundled",
+                            "lengthMm": 310,
+                            "shiny": true,
+                            "trophy": false,
+                            "fullRest": true,
+                            "atMs": 1300,
+                            "epochDay": 20001,
+                            "bestBeforeMm": 290,
+                            "seen": false
+                        }
+                    },
+                    {
+                        "serial": 5,
+                        "source": "STEPS",
+                        "water": "OPEN_SEA",
+                        "workoutIndex": null,
+                        "exerciseIndex": null,
+                        "setIndex": null,
+                        "exerciseId": null,
+                        "epochDay": 20000,
+                        "atMs": 1400,
+                        "outcome": "MATCHED",
+                        "xp": 0,
+                        "state": "WAITING",
+                        "result": "NO_BITE",
+                        "baited": false,
+                        "landedWater": null,
+                        "speciesId": null,
+                        "sizeRoll": null,
+                        "shiny": false,
+                        "fish": null
+                    }
+                ],
+                "stepDays": [
+                    {
+                        "epochDay": 20002,
+                        "steps": 8100,
+                        "counts": true,
+                        "castsMade": 2,
+                        "baitEarned": 1,
+                        "xp": 16
+                    }
+                ],
+                "tank": [
+                    {
+                        "place": 5,
+                        "castSerial": 4
+                    }
+                ],
+                "meta": {
+                    "game_seed": "-7"
+                }
+            }
+        """.trimIndent()
+        val fish = BackupFish(
+            order = 6, speciesId = "fish_a", water = Water.HIDDEN, source = CastSource.SET, exerciseId = "bundled",
+            lengthMm = 310, shiny = true, trophy = false, fullRest = true, atMs = 1_300, epochDay = 20_001,
+            bestBeforeMm = 290, seen = false,
+        )
+        val backup = Backup(
+            createdAtMs = 5,
+            casts = listOf(
+                BackupCast(
+                    serial = 4, source = CastSource.SET, water = Water.LAKE, workoutIndex = 1, exerciseIndex = 2, setIndex = 3,
+                    exerciseId = "bundled", epochDay = 20_000, atMs = 1_200, outcome = Outcome.RECORD, xp = 9,
+                    state = CastState.LANDED, result = CastResult.FISH, baited = true, landedWater = Water.HIDDEN,
+                    speciesId = "fish_a", sizeRoll = 0.25, shiny = true, fish = fish,
+                ),
+                BackupCast(
+                    serial = 5, source = CastSource.STEPS, water = Water.OPEN_SEA, epochDay = 20_000, atMs = 1_400,
+                    outcome = Outcome.MATCHED, xp = 0, state = CastState.WAITING, result = CastResult.NO_BITE,
+                ),
+            ),
+            stepDays = listOf(BackupStepDay(20_002, steps = 8_100, counts = true, castsMade = 2, baitEarned = 1, xp = 16)),
+            tank = listOf(BackupTankPlace(place = 5, castSerial = 4)),
+            meta = mapOf("game_seed" to "-7"),
+        )
         assertEquals(text, BackupJson.encode(backup))
         assertEquals(backup, BackupJson.decode(text))
+    }
+
+    /** Files hold these by name. Adding one is fine; renaming or removing one loses casts in older files. */
+    @Test fun theNamesOfTheGameStay() {
+        assertEquals(
+            listOf("RIVER", "LAKE", "COAST", "REEF", "STREAM", "MANGROVE", "OPEN_SEA", "HIDDEN"),
+            Water.entries.map { it.name },
+        )
+        assertEquals(listOf("SET", "STEPS"), CastSource.entries.map { it.name })
+        assertEquals(listOf("FISH", "NO_BITE", "NOT_CAST", "FISHED_OUT"), CastResult.entries.map { it.name })
+        assertEquals(listOf("WAITING", "LANDED", "WITHDRAWN"), CastState.entries.map { it.name })
+        assertEquals(listOf("BELOW", "MATCHED", "BEAT", "RECORD"), Outcome.entries.map { it.name })
     }
 
     /** A new constant has to be added to the pinned text above. */

@@ -1,6 +1,11 @@
 package com.example.reel_reps.core.backup
 
+import com.example.reel_reps.core.game.CastResult
+import com.example.reel_reps.core.game.CastSource
+import com.example.reel_reps.core.game.CastState
+import com.example.reel_reps.core.game.Water
 import com.example.reel_reps.core.library.MuscleGroup
+import com.example.reel_reps.core.logging.Outcome
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetType
 import kotlinx.serialization.Serializable
@@ -12,14 +17,20 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.longOrNull
 
 /** The newest format this app reads, and the one it writes. */
-private const val CURRENT_FORMAT = 1
+private const val CURRENT_FORMAT = 2
+
+/** The first format that holds the fishing game. */
+private const val GAME_FORMAT = 2
 
 /**
- * What every file of format 1 holds, even when it is empty. A file without one of these is not whole,
+ * What every file holds, even when it is empty. A file without one of these is not whole,
  * and restoring it would delete data. Fields added later do not belong here: older files lack them.
  */
 private val ALWAYS_WRITTEN =
     listOf("createdAtMs", "exercises", "exerciseSettings", "routines", "workouts", "measurements", "meta")
+
+/** What every file from [GAME_FORMAT] on holds as well. */
+private val ALWAYS_WRITTEN_WITH_GAME = listOf("casts", "stepDays", "tank")
 
 /**
  * Everything the owner has entered, without the bundled exercise library. Lists are in the app's
@@ -40,8 +51,15 @@ data class Backup(
     /** In the order they were added, the one in progress included. */
     val workouts: List<BackupWorkout> = emptyList(),
     val measurements: List<BackupMeasurement> = emptyList(),
+    /** By serial number. */
+    val casts: List<BackupCast> = emptyList(),
+    val stepDays: List<BackupStepDay> = emptyList(),
+    val tank: List<BackupTankPlace> = emptyList(),
     val meta: Map<String, String> = emptyMap(),
-)
+) {
+    /** Whether the file knows the game at all. If not, its empty lists say nothing about it. */
+    val hasGame: Boolean get() = format >= GAME_FORMAT
+}
 
 /** A custom exercise. [group] has no default because no group would be a fair guess. */
 @Serializable
@@ -112,6 +130,68 @@ data class BackupSet(
 @Serializable
 data class BackupMeasurement(val atMs: Long, val metric: String, val value: Double = 0.0)
 
+/**
+ * One cast. The three indices are places in [Backup.workouts], in its exercises and in their sets:
+ * all of them while the set is there, [workoutIndex] alone once it was removed, none for a cast from
+ * steps or of a deleted workout.
+ */
+@Serializable
+data class BackupCast(
+    val serial: Long,
+    val source: CastSource,
+    val water: Water,
+    val workoutIndex: Int? = null,
+    val exerciseIndex: Int? = null,
+    val setIndex: Int? = null,
+    val exerciseId: String? = null,
+    val epochDay: Long,
+    val atMs: Long,
+    val outcome: Outcome,
+    val xp: Int,
+    val state: CastState,
+    val result: CastResult,
+    val baited: Boolean = false,
+    val landedWater: Water? = null,
+    val speciesId: String? = null,
+    val sizeRoll: Double? = null,
+    val shiny: Boolean = false,
+    /** What it landed. */
+    val fish: BackupFish? = null,
+)
+
+/** One landed fish. */
+@Serializable
+data class BackupFish(
+    /** The how-manieth of all fish it was to land, from 1. That is not always the order of the casts. */
+    val order: Int,
+    val speciesId: String,
+    val water: Water,
+    val source: CastSource,
+    val exerciseId: String? = null,
+    val lengthMm: Int,
+    val shiny: Boolean,
+    val trophy: Boolean,
+    val fullRest: Boolean,
+    val atMs: Long,
+    val epochDay: Long,
+    val bestBeforeMm: Int? = null,
+    val seen: Boolean = true,
+)
+
+@Serializable
+data class BackupStepDay(
+    val epochDay: Long,
+    val steps: Int,
+    val counts: Boolean,
+    val castsMade: Int,
+    val baitEarned: Int,
+    val xp: Int,
+)
+
+/** A fish in the aquarium, named by the cast that landed it. */
+@Serializable
+data class BackupTankPlace(val place: Int, val castSerial: Long)
+
 /** The file cannot be restored. The message says why in words the owner can read. */
 class BackupFormatException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -129,7 +209,7 @@ object BackupJson {
     fun decode(text: String): Backup {
         val root = parse(text)
         // Before the rest: a newer file may hold fields in shapes this app cannot decode.
-        checkFormat(root)
+        val format = checkFormat(root)
         val backup = try {
             json.decodeFromJsonElement<Backup>(root)
         } catch (e: IllegalArgumentException) {
@@ -138,7 +218,7 @@ object BackupJson {
             // Deeply nested objects do parse, but putting them in an error message overflows.
             throw tooDeep(e)
         }
-        checkComplete(root)
+        checkComplete(root, format)
         return backup
     }
 
@@ -156,14 +236,16 @@ object BackupJson {
     private fun tooDeep(e: StackOverflowError) =
         BackupFormatException("This file is not a backup: it is nested too deeply to read.", e)
 
-    private fun checkComplete(root: JsonObject) {
-        val missing = ALWAYS_WRITTEN.filter { it !in root }
+    private fun checkComplete(root: JsonObject, format: Long) {
+        val expected = if (format >= GAME_FORMAT) ALWAYS_WRITTEN + ALWAYS_WRITTEN_WITH_GAME else ALWAYS_WRITTEN
+        val missing = expected.filter { it !in root }
         if (missing.isNotEmpty()) {
             throw BackupFormatException("This backup is not complete: it lacks ${missing.joinToString()}.")
         }
     }
 
-    private fun checkFormat(root: JsonObject) {
+    /** Returns the format. */
+    private fun checkFormat(root: JsonObject): Long {
         val format = (root["format"] as? JsonPrimitive)
             ?.takeUnless { it.isString }
             ?.longOrNull
@@ -175,5 +257,6 @@ object BackupJson {
                     "Update the app first.",
             )
         }
+        return format
     }
 }
