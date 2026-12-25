@@ -3,7 +3,7 @@ package com.example.reel_reps.ui.today
 import androidx.compose.runtime.Immutable
 import com.example.reel_reps.data.db.RoutineWithExercises
 import com.example.reel_reps.ui.pixel.Icon
-import com.example.reel_reps.ui.workout.icon
+import com.example.reel_reps.ui.pixel.icon
 
 @Immutable
 data class RoutineTile(val id: Long, val name: String, val exerciseCount: Int, val icon: Icon)

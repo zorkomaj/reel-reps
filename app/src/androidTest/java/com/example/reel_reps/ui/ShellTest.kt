@@ -9,7 +9,6 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -54,7 +53,7 @@ class ShellTest {
 
     private fun tab(label: String) = compose.onNode(isTab and hasText(label))
 
-    private fun assertSign(title: String) = compose.onNode(isHeading()).assertTextEquals(title)
+    private fun assertSign(title: String) = compose.onNode(isHeading() and hasText(title)).assertIsDisplayed()
 
     private fun pressBack() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
 

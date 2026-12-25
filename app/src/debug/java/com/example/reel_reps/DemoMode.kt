@@ -39,6 +39,7 @@ object DemoMode {
                 freshContainer(appContext).also {
                     when (value) {
                         "today" -> DemoRoutines.pushPullLegs(it)
+                        "today-four" -> DemoRoutines.pushPullLegsAndFullBody(it)
                         "workout", "workout-rest" -> DemoWorkouts.pushDay(it)
                         "workout-kinds" -> DemoWorkouts.otherKinds(it)
                     }

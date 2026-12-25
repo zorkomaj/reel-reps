@@ -10,12 +10,10 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.reel_reps.AppContainer
 import com.example.reel_reps.data.RoutineRepository
 import com.example.reel_reps.data.WorkoutRepository
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -32,7 +30,7 @@ class TodayViewModel(
         workouts.observeInProgress().map { it?.workout?.title }.distinctUntilChanged(),
     ) { all, chosen, workoutTitle ->
         todayUiState(all, choiceOf(chosen), workoutTitle)
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Null chooses the empty workout. */
     fun select(routineId: Long?) {

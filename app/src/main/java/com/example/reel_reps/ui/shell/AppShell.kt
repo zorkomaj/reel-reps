@@ -39,11 +39,14 @@ import com.example.reel_reps.ui.today.TodayScreen
 import com.example.reel_reps.ui.today.TodayViewModel
 import com.example.reel_reps.ui.workout.WorkoutScreen
 import com.example.reel_reps.ui.workout.WorkoutViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
 @Serializable private data object TodayRoute
@@ -65,40 +68,38 @@ private val Dest.route: Any
 @Composable
 fun AppShell(container: AppContainer, openAt: Dest = Dest.TODAY) {
     val navController = rememberNavController()
+    val scope = rememberCoroutineScope()
+    val navigator = remember(navController, scope) { Navigator(navController, scope) }
     val entry by navController.currentBackStackEntryAsState()
     val current = Dest.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true } ?: Dest.TODAY
 
     Box(Modifier.fillMaxSize().sandGround()) {
-        Screens(container, navController)
+        Screens(container, navController, navigator)
         Spacer(Modifier.fillMaxWidth().height(statusBarHeight()).background(Pal.ink))
         Box(Modifier.align(Alignment.BottomCenter)) {
-            WorkoutAwareBottomBar(container, current, navController::open)
+            WorkoutAwareBottomBar(container, current, navigator::open)
         }
     }
 
     var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!opened && openAt != Dest.TODAY) navController.open(openAt)
+        if (!opened && openAt != Dest.TODAY) navigator.open(openAt)
         opened = true
     }
 }
 
 @Composable
-private fun Screens(container: AppContainer, navController: NavHostController) {
+private fun Screens(container: AppContainer, navController: NavHostController, navigator: Navigator) {
     // Both belong to the activity: Today keeps its choice when it is left, and starts its workout
     // through the very view model that the workout screen shows.
     val today: TodayViewModel = viewModel(factory = TodayViewModel.factory(container))
     val workout: WorkoutViewModel =
         viewModel(factory = WorkoutViewModel.factory(container, System::currentTimeMillis))
-    val scope = rememberCoroutineScope()
 
     fun startWorkout(routineId: Long?) {
         workout.start(routineId, today.titleFor(routineId))
         // The workout screen opens on the workout, not on "No workout in progress" just before it.
-        scope.launch(Dispatchers.Main) {
-            workout.state.first { it != null }
-            navController.open(Dest.WORKOUT)
-        }
+        navigator.openOnce(Dest.WORKOUT) { workout.state.first { it != null } }
     }
 
     NavHost(
@@ -116,7 +117,7 @@ private fun Screens(container: AppContainer, navController: NavHostController) {
             TodayScreen(
                 vm = today,
                 onStart = ::startWorkout,
-                onOpenWorkout = { navController.open(Dest.WORKOUT) },
+                onOpenWorkout = { navigator.open(Dest.WORKOUT) },
                 onOpenBackRoom = {}, // TODO: the Back room is built on another branch; open it here.
             )
         }
@@ -125,11 +126,33 @@ private fun Screens(container: AppContainer, navController: NavHostController) {
             WorkoutScreen(
                 vm = workout,
                 onPickExercise = {}, // There is no exercise picker yet.
-                onFinished = { navController.open(Dest.TODAY) },
+                onFinished = { navigator.open(Dest.TODAY) },
             )
         }
         composable<AquariumRoute> { ClosedKioskScreen("Aquarium", AwningStripe.Aquarium) }
         composable<RecordsRoute> { ScreenFrame("Records", AwningStripe.Records) }
+    }
+}
+
+/** How long a tap on Start may still open the workout. A later one is on Today, under its button. */
+internal const val START_TIMEOUT_MS = 5_000L
+
+/** Opens destinations, at once or when something has happened. Only the latest request counts. */
+private class Navigator(private val controller: NavHostController, private val scope: CoroutineScope) {
+    private var waiting: Job? = null
+
+    fun open(dest: Dest) {
+        waiting?.cancel()
+        controller.open(dest)
+    }
+
+    /** Opens [dest] when [condition] returns, unless that takes longer than [START_TIMEOUT_MS]. */
+    fun openOnce(dest: Dest, condition: suspend () -> Unit) {
+        waiting?.cancel()
+        waiting = scope.launch(Dispatchers.Main) {
+            withTimeoutOrNull(START_TIMEOUT_MS) { condition() } ?: return@launch
+            controller.open(dest)
+        }
     }
 }
 

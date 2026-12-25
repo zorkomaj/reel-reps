@@ -19,24 +19,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.example.reel_reps.core.library.MuscleGroup
-import com.example.reel_reps.ui.pixel.Icon
 import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.pixel.PixelIcons
 import com.example.reel_reps.ui.pixel.PixelSprite
 import com.example.reel_reps.ui.pixel.PixelText
 import com.example.reel_reps.ui.pixel.PixelType
 import com.example.reel_reps.ui.pixel.artColumn
+import com.example.reel_reps.ui.pixel.icon
 import com.example.reel_reps.ui.pixel.insetFrame
-
-/** The mockup pairs chest with push and triceps with pull; the rest follow the routines' icons. */
-internal val MuscleGroup.icon: Icon
-    get() = when (this) {
-        MuscleGroup.CHEST, MuscleGroup.SHOULDERS -> Icon.push
-        MuscleGroup.BACK, MuscleGroup.ARMS -> Icon.pull
-        MuscleGroup.LEGS -> Icon.legs
-        MuscleGroup.CORE -> Icon.bell
-    }
 
 /** Exercises still to come, straight on the sand. A tap opens one before its turn. */
 @Composable

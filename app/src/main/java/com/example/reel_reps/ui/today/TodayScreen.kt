@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -40,6 +41,7 @@ import com.example.reel_reps.ui.pixel.insetFrame
 import com.example.reel_reps.ui.pixel.notchedOutline
 import com.example.reel_reps.ui.pixel.plate
 import com.example.reel_reps.ui.shell.ScreenFrame
+import java.time.ZonedDateTime
 
 /** Stands wherever the mockup has a number of the game, which has no numbers yet. */
 internal const val SOON = "soon"
@@ -49,7 +51,7 @@ private const val BOTTOM_PADDING = 28 + 28
 
 /**
  * UI spec 3.1. [onStart] is asked to start the routine, or the empty workout for null. While a workout
- * is in progress there is only the way back to it, [onOpenWorkout].
+ * is in progress there is only the way back to it, [onOpenWorkout]. The date shown is [clock]'s.
  */
 @Composable
 fun TodayScreen(
@@ -57,6 +59,7 @@ fun TodayScreen(
     onStart: (routineId: Long?) -> Unit,
     onOpenWorkout: () -> Unit,
     onOpenBackRoom: () -> Unit,
+    clock: () -> ZonedDateTime = ZonedDateTime::now,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     ScreenFrame("Today", AwningStripe.Today, trailing = { AwningItems(onOpenBackRoom) }) {
@@ -67,7 +70,7 @@ fun TodayScreen(
                 .artColumn()
                 .padding(start = 16.dp, top = 34.dp, end = 16.dp, bottom = BOTTOM_PADDING.dp),
         ) {
-            RoutinePanel(state, vm::select, onStart, onOpenWorkout)
+            RoutinePanel(state, todayText(clock), vm::select, onStart, onOpenWorkout)
             Row(
                 Modifier.padding(vertical = 20.dp).height(124.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -75,7 +78,7 @@ fun TodayScreen(
                 StepsPanel(Modifier.weight(1f))
                 CaughtPanel(Modifier.weight(1f))
             }
-            CaptionedTitle("Your waters", "number = skill level", Modifier.padding(bottom = 8.dp))
+            CaptionedTitle("Your waters", "skill levels $SOON", Modifier.padding(bottom = 8.dp))
             IslandMap()
         }
     }
@@ -102,11 +105,11 @@ private fun AwningItems(onOpenBackRoom: () -> Unit) = Row(horizontalArrangement 
     }
 }
 
-/** A title with a brown remark at the right. */
+/** A heading with a brown remark at the right. */
 @Composable
 private fun CaptionedTitle(title: String, caption: String, modifier: Modifier = Modifier) =
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        PixelText(title, PixelType.m, Modifier.weight(1f), maxLines = 1)
+        PixelText(title, PixelType.m, Modifier.weight(1f).semantics { heading() }, maxLines = 1)
         PixelText(caption, PixelType.s.copy(color = Pal.brown), maxLines = 1)
     }
 
@@ -114,12 +117,13 @@ private fun CaptionedTitle(title: String, caption: String, modifier: Modifier = 
 @Composable
 private fun RoutinePanel(
     state: TodayUiState?,
+    date: String,
     onSelect: (Long?) -> Unit,
     onStart: (Long?) -> Unit,
     onOpenWorkout: () -> Unit,
 ) = PixelPanel(Modifier.fillMaxWidth().height(204.dp)) {
     Column(Modifier.padding(top = 10.dp)) {
-        CaptionedTitle("Pick a routine", todayText(), Modifier.padding(horizontal = 12.dp))
+        CaptionedTitle("Pick a routine", date, Modifier.padding(horizontal = 12.dp))
         if (state == null) return@Column
         RoutineRow(state, onSelect, Modifier.padding(top = 10.dp, bottom = 18.dp))
         val button = Modifier.padding(horizontal = 12.dp).fillMaxWidth()

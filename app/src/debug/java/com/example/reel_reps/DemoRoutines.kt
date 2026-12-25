@@ -8,6 +8,12 @@ internal object DemoRoutines {
         container.addRoutine("Legs", "rr_horizontal_leg_press_machine", "leg_extensions", "seated_leg_curl")
     }
 
+    /** One more than fits beside the empty workout, so that the row scrolls. */
+    suspend fun pushPullLegsAndFullBody(container: AppContainer) {
+        pushPullLegs(container)
+        container.addRoutine("Full body", "machine_bench_press", "rr_seated_row_machine", "rr_horizontal_leg_press_machine")
+    }
+
     private suspend fun AppContainer.addRoutine(name: String, vararg exerciseIds: String) =
         routines.setExercises(routines.create(name), exerciseIds.map { it to 3 })
 }

@@ -197,10 +197,13 @@ class DemoModeTest {
         }
     }
 
+    /** The titles on the awnings: all headings but those within Today. */
+    private fun signs() = texts(isHeading()) - setOf("Pick a routine", "Your waters")
+
     private fun assertShows(title: String, centre: String, database: String) {
         waitForCentreButton(centre)
         compose.waitForIdle()
-        assertEquals(listOf(title), texts(isHeading()))
+        assertEquals(listOf(title), signs())
         assertEquals(database, resumed()?.shownDatabase())
     }
 
@@ -240,14 +243,14 @@ class DemoModeTest {
                 waitForCentreButton("Start workout")
                 compose.waitForIdle()
                 assertEquals("selected for $demo", listOf(title), selectedDestinations())
-                assertEquals("sign for $demo", listOf(title), texts(isHeading()))
+                assertEquals("sign for $demo", listOf(title), signs())
             }
         }
         // These come with a workout in progress: the sign is its title, the centre button its time.
         for ((demo, title) in listOf("workout" to "Push day", "workout-rest" to "Push day", "workout-kinds" to "Mixed day")) {
             launch(demo).use {
                 waitForCentreButton("Workout in progress")
-                compose.waitUntil(20_000) { title in texts(isHeading()) }
+                compose.waitUntil(20_000) { title in signs() }
                 val time = selectedDestinations().single()
                 // 24:10 when it was seeded, and running since: a slow start shows more.
                 assertTrue("selected for $demo: $time", time.matches(Regex("(2[4-9]|[345]\\d):\\d\\d")))

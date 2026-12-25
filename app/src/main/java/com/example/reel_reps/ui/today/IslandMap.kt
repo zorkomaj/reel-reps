@@ -10,6 +10,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -33,7 +34,6 @@ import com.example.reel_reps.ui.pixel.drawPixels
 import com.example.reel_reps.ui.pixel.notchedOutline
 import com.example.reel_reps.ui.pixel.plate
 import com.example.reel_reps.ui.pixel.toImageBitmap
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -50,27 +50,19 @@ private const val STRIP_HEIGHT = 4
 private const val RIGHTMOST = 372
 
 /** One label of UI spec 3.1. [left] and [top] are its place on the plate. */
-private class Water(
-    val name: String,
-    val group: String,
-    val left: Int,
-    val top: Int,
-    val color: Color,
-    val levelColor: Color = Pal.ink,
-)
+private class Water(val name: String, val group: String, val left: Int, val top: Int, val color: Color)
 
-/** Pine for the Mangrove, not the mockup's green: small text of no colour is legible on that. */
 private val WATERS = listOf(
     Water(MuscleGroup.ARMS.waterName, "Arms", 10, 62, Pal.leaf),
     Water(MuscleGroup.BACK.waterName, "Back", 150, 104, Pal.aqua),
     Water(MuscleGroup.LEGS.waterName, "Legs", 256, 178, Pal.amber),
-    Water(MuscleGroup.CORE.waterName, "Core", 8, 198, Pal.pine, levelColor = Pal.white),
+    Water(MuscleGroup.CORE.waterName, "Core", 8, 198, Pal.green),
     Water(MuscleGroup.CHEST.waterName, "Chest", 112, 262, Pal.yellow),
     Water("Open sea", "Walking", 90, 336, Pal.mist),
     Water(MuscleGroup.SHOULDERS.waterName, "Shoulders", 266, 254, Pal.pink),
 )
 
-/** The island with the names of its waters. There are no skill levels yet, so each says so. */
+/** The island with the names of its waters. There are no skill levels yet, so their blocks are empty. */
 @Composable
 internal fun IslandMap(modifier: Modifier = Modifier) {
     val artPx = LocalPixelMetrics.current.artPx
@@ -107,22 +99,20 @@ private fun islandImage(): State<ImageBitmap?> {
 
 @Composable
 private fun WaterLabel(water: Water) = MapLabel(water.left, water.top, width = 106, water.color, hasStrip = true) {
-    PixelText(SOON, PixelType.style(TypeToken.S, lineHeight = 38).copy(color = water.levelColor), maxLines = 1)
     val line = PixelType.style(TypeToken.S, lineHeight = 16)
     PixelText(water.name, line, maxLines = 1)
     PixelText(water.group, line.copy(color = Pal.brown), maxLines = 1)
 }
 
 @Composable
-private fun UnchartedLabel(left: Int, top: Int) = MapLabel(left, top, width = 72, Pal.ink, hasStrip = false) {
-    PixelText("?", PixelType.style(TypeToken.L, lineHeight = 38).copy(color = Pal.yellow), maxLines = 1)
+private fun UnchartedLabel(left: Int, top: Int) = MapLabel(left, top, width = 72, Pal.ink, hasStrip = false, mark = "?") {
     PixelText("???", PixelType.style(TypeToken.S, lineHeight = 32), maxLines = 1)
 }
 
 /**
- * UI spec 2.13. The first text of [content] goes on the coloured block, the others beside it, one
- * below the other. Where the type comes out wider than in the mockup, the block and the label grow
- * with it, and the label moves left if it would come too near the plate's right edge.
+ * UI spec 2.13. [mark] goes on the coloured block, the texts of [names] beside it, one below the
+ * other. Where the type comes out larger than in the mockup, a label too narrow for its own name
+ * grows to it, and moves left if it would come nearer to the plate's right edge than any does there.
  */
 @Composable
 private fun MapLabel(
@@ -131,7 +121,8 @@ private fun MapLabel(
     width: Int,
     color: Color,
     hasStrip: Boolean,
-    content: @Composable () -> Unit,
+    mark: String = "",
+    names: @Composable () -> Unit,
 ) {
     val artPx = LocalPixelMetrics.current.artPx
     fun wholeArtPx(px: Int): Int = (px + artPx - 1) / artPx * artPx
@@ -144,9 +135,13 @@ private fun MapLabel(
                     box(Pal.white, 0, 0)
                 },
             )
-            Spacer(Modifier.background(color))
+            Box(Modifier.background(color), contentAlignment = Alignment.TopCenter) {
+                if (mark.isNotEmpty()) {
+                    PixelText(mark, PixelType.style(TypeToken.L, lineHeight = 38).copy(color = Pal.yellow), maxLines = 1)
+                }
+            }
             Spacer(if (hasStrip) Modifier.background(Pal.sand) else Modifier)
-            content()
+            names()
         },
         modifier = Modifier
             .layout { measurable, _ ->
@@ -157,16 +152,10 @@ private fun MapLabel(
             }
             .semantics(mergeDescendants = true) {},
     ) { measurables, _ ->
-        val texts = measurables.drop(3).map { it.measure(Constraints()) }
-        val level = texts.first()
-        val names = texts.drop(1)
-        val usualBlock = BLOCK_WIDTH.dp.roundToPx()
-        val block = if (level.width <= usualBlock) usualBlock else wholeArtPx(level.width + 4.dp.roundToPx())
-        val namesLeft = block + 6.dp.roundToPx()
-        val total = maxOf(
-            width.dp.roundToPx() + block - usualBlock,
-            wholeArtPx(namesLeft + names.maxOf { it.width } + 2.dp.roundToPx()),
-        )
+        val lines = measurables.drop(3).map { it.measure(Constraints()) }
+        val block = BLOCK_WIDTH.dp.roundToPx()
+        val linesLeft = block + 6.dp.roundToPx()
+        val total = maxOf(width.dp.roundToPx(), wholeArtPx(linesLeft + lines.maxOf { it.width }))
         val height = LABEL_HEIGHT.dp.roundToPx()
         val strip = STRIP_HEIGHT.dp.roundToPx()
         val ground = measurables[0].measure(Constraints.fixed(total, height))
@@ -176,11 +165,10 @@ private fun MapLabel(
             ground.place(0, 0)
             blockGround.place(0, 0)
             stripGround.place(block, height - strip)
-            level.place(((block - level.width) / 2f).roundToInt(), 0)
             var y = 3.dp.roundToPx()
-            for (name in names) {
-                name.place(namesLeft, y)
-                y += name.height
+            for (line in lines) {
+                line.place(linesLeft, y)
+                y += line.height
             }
         }
     }
