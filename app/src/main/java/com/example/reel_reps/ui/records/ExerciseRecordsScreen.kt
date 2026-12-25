@@ -26,6 +26,7 @@ import com.example.reel_reps.ui.pixel.PixelPanel
 import com.example.reel_reps.ui.pixel.PixelText
 import com.example.reel_reps.ui.pixel.PixelType
 import com.example.reel_reps.ui.pixel.artColumn
+import com.example.reel_reps.ui.shell.BackButton
 import com.example.reel_reps.ui.shell.ScreenFrame
 
 /** Every record of one exercise with its date, opened from its card. */

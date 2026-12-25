@@ -53,9 +53,9 @@ fun SubPageList(title: String, stripe: AwningStripe, onBack: () -> Unit, content
         )
     }
 
-/** UI spec 2.2: amber, with the arrow at 2× and no outline. */
+/** UI spec 2.2: the amber button of a page that was opened from another one, for its awning. */
 @Composable
-private fun BackButton(onBack: () -> Unit) =
+internal fun BackButton(onBack: () -> Unit) =
     ButtonBox(onBack, Modifier.height(36.dp), ButtonVariant.Sun, restShift = 0, sidePadding = 10.dp) { color ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             PixelSprite(PixelIcons.icon(Icon.back, flat = true, mono = color), scale = 2)

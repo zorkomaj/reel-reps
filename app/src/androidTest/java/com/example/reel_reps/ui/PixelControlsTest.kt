@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -18,9 +20,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,9 +38,11 @@ import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.pixel.PixelButton
 import com.example.reel_reps.ui.pixel.PixelDialog
 import com.example.reel_reps.ui.pixel.PixelGridProvider
+import com.example.reel_reps.ui.pixel.PixelMenu
 import com.example.reel_reps.ui.pixel.PixelOverlayHost
 import com.example.reel_reps.ui.pixel.PixelPanel
 import com.example.reel_reps.ui.pixel.PixelText
+import com.example.reel_reps.ui.pixel.PixelTextField
 import com.example.reel_reps.ui.pixel.PixelType
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
@@ -142,6 +149,31 @@ class PixelControlsTest {
         compose.onNodeWithText("Discard").assertDoesNotExist()
         touchTopLeft()
         compose.runOnIdle { assertEquals(1, behind) }
+    }
+
+    @Test
+    fun aQuestionHidesTheKeyboard() = hidesTheKeyboard {
+        PixelDialog("Discard workout?", "Every ticked set is lost.", "Discard", {}, "Keep", {})
+    }
+
+    @Test
+    fun aMenuHidesTheKeyboard() = hidesTheKeyboard { PixelMenu("Push day", listOf("Rename" to {}), "Cancel", {}) }
+
+    private fun hidesTheKeyboard(overlay: @Composable () -> Unit) {
+        compose.setContent {
+            PixelGridProvider {
+                PixelOverlayHost {
+                    Box(Modifier.padding(60.dp)) { PixelTextField(TextFieldState(), "Search exercises", 20) }
+                    if (open) overlay()
+                }
+            }
+        }
+        compose.onNode(hasSetTextAction()).performClick().assertIsFocused()
+        compose.waitUntil(20_000) { compose.activity.keyboardIsOpen() }
+        open = true
+        compose.waitUntil(10_000) { !compose.activity.keyboardIsOpen() }
+        open = false
+        compose.onNode(hasSetTextAction()).assertIsNotFocused()
     }
 
     @Test

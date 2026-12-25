@@ -169,6 +169,7 @@ fun PixelMenu(title: String, options: List<Pair<String, () -> Unit>>, dismissTex
 @Composable
 private fun TitledPlate(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
     OverlayGround(title, onBack = onBack, contentAlignment = Alignment.Center) {
+        ClearFocusBehind()
         PixelPanel(Modifier.width(372.dp)) {
             Column(Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 20.dp)) {
                 PixelText(title, PixelType.m, Modifier.semantics { heading() })

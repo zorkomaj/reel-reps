@@ -2,6 +2,7 @@ package com.example.reel_reps.ui.history
 
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetType
+import com.example.reel_reps.data.RoutineRepository
 import com.example.reel_reps.data.db.WorkoutExerciseWithSets
 import com.example.reel_reps.data.db.WorkoutSummary
 import com.example.reel_reps.data.db.WorkoutWithExercises
@@ -49,16 +50,14 @@ fun durationText(ms: Long): String {
     return if (minutes < 60) "${minutes}m" else "%dh %02dm".format(Locale.ROOT, minutes / 60, minutes % 60)
 }
 
-/** To be reconciled with the limit that the routines screen sets, once both are on one branch. */
-private const val MAX_ROUTINE_NAME = 20
-
 /** [title] cut to a routine's length, with a number behind it if a routine in [taken] has that name. */
 internal fun routineName(title: String, taken: Collection<String>): String {
     // An emoji is two characters. Half of one is dropped.
     fun cut(length: Int) = title.trim().take(length).let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }.trim()
-    val name = cut(MAX_ROUTINE_NAME)
+    val max = RoutineRepository.MAX_NAME_LENGTH
+    val name = cut(max)
     if (name !in taken) return name
-    return generateSequence(2) { it + 1 }.map { " $it" }.map { cut(MAX_ROUTINE_NAME - it.length) + it }.first { it !in taken }
+    return generateSequence(2) { it + 1 }.map { " $it" }.map { cut(max - it.length) + it }.first { it !in taken }
 }
 
 fun historyRow(workout: WorkoutSummary, zone: ZoneId) = HistoryRow(

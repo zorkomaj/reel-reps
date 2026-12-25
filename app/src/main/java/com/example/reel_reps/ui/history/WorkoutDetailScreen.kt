@@ -32,12 +32,12 @@ import com.example.reel_reps.ui.pixel.PixelPanel
 import com.example.reel_reps.ui.pixel.PixelText
 import com.example.reel_reps.ui.pixel.PixelType
 import com.example.reel_reps.ui.pixel.artColumn
-import com.example.reel_reps.ui.records.BackButton
 import com.example.reel_reps.ui.records.LIST_BOTTOM
 import com.example.reel_reps.ui.records.LIST_TOP
 import com.example.reel_reps.ui.records.PLATE_SIDE
 import com.example.reel_reps.ui.records.SIGN_BESIDE_BACK
 import com.example.reel_reps.ui.records.TitleBar
+import com.example.reel_reps.ui.shell.BackButton
 import com.example.reel_reps.ui.shell.ScreenFrame
 
 private enum class Question { SAVE, DELETE }

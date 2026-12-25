@@ -27,8 +27,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.example.reel_reps.ui.pixel.ButtonBox
-import com.example.reel_reps.ui.pixel.ButtonVariant
 import com.example.reel_reps.ui.pixel.FittingText
 import com.example.reel_reps.ui.pixel.Icon
 import com.example.reel_reps.ui.pixel.LocalPixelMetrics
@@ -57,16 +55,6 @@ internal const val PLATE_SIDE = 16
 
 /** What the Back button leaves of the awning. */
 internal const val SIGN_BESIDE_BACK = 280
-
-/** UI spec 2.2: the amber button of a page that was opened from another one. */
-@Composable
-internal fun BackButton(onClick: () -> Unit) =
-    ButtonBox(onClick, Modifier.height(36.dp), ButtonVariant.Sun, restShift = 0, sidePadding = 10.dp) { color ->
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            PixelSprite(PixelIcons.icon(Icon.back, flat = true, mono = color), scale = 2)
-            PixelText("Back", PixelType.s.copy(color = color), maxLines = 1)
-        }
-    }
 
 /** The brown bar on top of a card. */
 @Composable

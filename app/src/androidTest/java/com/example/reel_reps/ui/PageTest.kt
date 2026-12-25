@@ -97,9 +97,7 @@ abstract class PageTest {
         compose.runOnUiThread { repeat(2) { click() } }
     }
 
-    protected fun keyboardIsOpen(): Boolean = compose.runOnUiThread<Boolean> {
-        ViewCompat.getRootWindowInsets(compose.activity.window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime())
-    }
+    protected fun keyboardIsOpen(): Boolean = compose.activity.keyboardIsOpen()
 
     /** What a keyboard sends goes to whatever has the focus. */
     protected fun typeOnKeyboard(text: String) {
@@ -116,4 +114,13 @@ abstract class PageTest {
         // Half a pixel, because the area is laid out in whole ones.
         assertTrue("$bounds is smaller than $atLeast", bounds.width >= atLeast - .5f && bounds.height >= atLeast - .5f)
     }
+}
+
+/** Whether Android shows its keyboard. Not to be called on the main thread. */
+internal fun ComponentActivity.keyboardIsOpen(): Boolean {
+    var open = false
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        open = ViewCompat.getRootWindowInsets(window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime())
+    }
+    return open
 }

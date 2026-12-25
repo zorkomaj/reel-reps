@@ -137,7 +137,7 @@ private fun Screens(container: AppContainer, navController: NavHostController, n
                 vm = today,
                 onStart = ::startWorkout,
                 onOpenWorkout = { navigator.open(Dest.WORKOUT) },
-                onOpenBackRoom = {}, // TODO: the Back room is built on another branch; open it here.
+                onOpenBackRoom = { navigator.openPage(BackRoomPage) },
             )
         }
         composable<JournalRoute> { ClosedKioskScreen("Journal", AwningStripe.Journal) }

@@ -226,6 +226,30 @@ class TodayScreenTest {
         assertWorkoutOpensAs("Workout")
     }
 
+    @Test
+    fun theGearInTheShellOpensTheBackRoom() {
+        showShell()
+        compose.onNodeWithContentDescription("Back room").performClick()
+        assertSign("Back room")
+        // It belongs to Today, which stays the chosen one.
+        tab("Today").assertIsSelected()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertSign("Today")
+    }
+
+    @Test
+    fun theBackRoomOpenedBeforeTheWorkoutAppearsStays() {
+        val held = holdWrites()
+        showShell()
+        compose.onNodeWithText("Start empty workout").performClick()
+        compose.onNodeWithContentDescription("Back room").performClick()
+        assertSign("Back room")
+        held.complete(Unit)
+        waitForTheWorkoutToAppear()
+        assertSign("Back room")
+        tab("Today").assertIsSelected()
+    }
+
     /** Nothing asked of the database through the app's queue is done until the result is completed. */
     private fun holdWrites() = CompletableDeferred<Unit>().also { held -> container.workoutWrites.add { held.await() } }
 
