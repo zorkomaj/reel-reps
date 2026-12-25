@@ -6,6 +6,7 @@ import com.example.reel_reps.core.backup.BackupExercise
 import com.example.reel_reps.core.backup.BackupExerciseSettings
 import com.example.reel_reps.core.backup.BackupFormatException
 import com.example.reel_reps.core.backup.BackupJson
+import com.example.reel_reps.core.backup.BackupMeasurement
 import com.example.reel_reps.core.backup.BackupRoutine
 import com.example.reel_reps.core.backup.BackupRoutineExercise
 import com.example.reel_reps.core.backup.BackupWorkout
@@ -16,12 +17,15 @@ import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.data.db.AppDatabase
 import com.example.reel_reps.data.db.ExerciseEntity
+import com.example.reel_reps.data.db.MeasurementEntity
 import com.example.reel_reps.data.db.MetaEntity
+import com.example.reel_reps.data.db.RoutineWithExercises
 import com.example.reel_reps.data.db.SetEntryEntity
 import com.example.reel_reps.data.db.WorkoutEntity
 import com.example.reel_reps.data.db.WorkoutExerciseEntity
 import com.example.reel_reps.data.db.WorkoutSource
 import com.example.reel_reps.data.db.WorkoutStatus
+import com.example.reel_reps.data.db.WorkoutWithExercises
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CompletableDeferred
@@ -34,6 +38,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,6 +79,8 @@ class BackupManagerTest {
         suspend fun export(): String = ByteArrayOutputStream().also { backups.export(it) }.toString("UTF-8")
 
         suspend fun restore(text: String): RestoreResult = backups.restore(ByteArrayInputStream(text.toByteArray()))
+
+        suspend fun inspect(text: String): BackupSummary = backups.inspect(ByteArrayInputStream(text.toByteArray()))
     }
 
     @Before
@@ -88,25 +97,47 @@ class BackupManagerTest {
     @Test
     fun exportThenRestoreIntoAnEmptyDatabaseGivesTheSameData() = runTest {
         app.seeded()
-        val custom = app.fill()
+        app.fill()
         val text = app.export()
         val other = App().seeded()
 
         val result = other.restore(text)
 
-        assertEquals(RestoreResult(customExercises = 1, routines = 2, workouts = 3, sets = 5, measurements = 2), result)
-        assertEquals(withRoutinesNumbered(text), withRoutinesNumbered(other.export()))
-        assertEquals(app.exercises.get(custom), other.exercises.get(custom))
+        assertEquals(RestoreResult(customExercises = 2, routines = 2, workouts = 3, sets = 5, measurements = 2), result)
+        assertEquals(app.contents(), other.contents())
+        assertEquals(listOf("Pull", "Push"), other.contents().routines.map { it.routine.name })
+        // The number of the routine Pull, which is first in the list.
+        assertEquals(0L, other.contents().workouts.last().workout.routineId)
+    }
+
+    @Test
+    fun anEmptyBackupRestoresToAnEmptyApp() = runTest {
+        app.seeded()
+        val empty = app.contents()
+        val text = app.export()
+        app.fill()
+
+        assertEquals(BackupSummary(NOW, 0, 0, 0, 0, 0, hasWorkoutInProgress = false), app.inspect(text))
+        assertEquals(RestoreResult(0, 0, 0, 0, 0), app.restore(text))
+        assertEquals(empty, app.contents())
+    }
+
+    @Test
+    fun inspectTellsWhatIsInTheFileAndWritesNothing() = runTest {
+        app.seeded()
+        app.fill()
+        val text = app.export()
+        val other = App().seeded()
+        val before = other.contents()
+
         assertEquals(
-            app.workouts.all().map { it.exercises.map { e -> e.exercise to e.sets.map(::withoutIds) } },
-            other.workouts.all().map { it.exercises.map { e -> e.exercise to e.sets.map(::withoutIds) } },
+            BackupSummary(
+                createdAtMs = NOW, customExercises = 2, routines = 2, workouts = 3, sets = 5, measurements = 2,
+                hasWorkoutInProgress = true,
+            ),
+            other.inspect(text),
         )
-        assertEquals(listOf("Pull", "Push"), other.routines.observeAll().first().map { it.routine.name })
-        val current = other.workouts.observeInProgress().first()!!
-        val pull = other.routines.observeAll().first().first()
-        assertEquals(pull.routine.id, current.workout.routineId)
-        assertEquals("hevy:Old|1", other.workouts.all().first().workout.importKey)
-        assertEquals(listOf(80.5), other.measurements.observe("weight_kg").first().map { it.value })
+        assertEquals(before, other.contents())
     }
 
     @Test
@@ -138,12 +169,13 @@ class BackupManagerTest {
         app.exercises.setSettingsNote("squat", "from the backup")
         app.workouts.logSession("squat", NOW, 100.0 to 5)
         val text = app.export()
+        val before = app.contents()
 
         app.fill()
         app.exercises.setSettingsNote("squat", "newer")
         app.restore(text)
 
-        assertEquals(text, app.export())
+        assertEquals(before, app.contents())
         assertEquals(1, app.workouts.all().size)
         assertNull(app.workouts.observeInProgress().first())
         assertEquals(emptyList<Any>(), app.routines.observeAll().first())
@@ -172,6 +204,9 @@ class BackupManagerTest {
             "no end time" to json(Backup(workouts = listOf(finished.copy(endedAtMs = null)))),
             "in progress" to json(Backup(workouts = listOf(BackupWorkout(), BackupWorkout()))),
             "import" to json(Backup(workouts = listOf(finished.copy(importKey = "k"), finished.copy(importKey = "k")))),
+            "measurements" to json(Backup(measurements = List(2) { BackupMeasurement(NOW, "waist_cm", 80.0 + it) })),
+            "workouts" to """{"format": 1}""",
+            "lacks routines" to JsonObject(Json.parseToJsonElement(before).jsonObject - "routines").toString(),
         )
         for ((reason, text) in refused) {
             val message = app.refusalOf(text)
@@ -179,6 +214,20 @@ class BackupManagerTest {
         }
         assertEquals(before, app.export())
         assertEquals(ids, app.workouts.all().map { it.workout.id })
+    }
+
+    @Test
+    fun aFileThatIsNotUtf8IsRefused() = runTest {
+        app.seeded()
+        app.fill()
+        val before = app.contents()
+
+        // The same text, but with its letters written the way of ISO 8859-1.
+        val bytes = json(Backup(routines = listOf(BackupRoutine(1, "Brez te\u00e7ave")))).toByteArray(Charsets.ISO_8859_1)
+
+        val message = app.refusalOf(bytes)
+        assertTrue(message, message.contains("not text"))
+        assertEquals(before, app.contents())
     }
 
     @Test
@@ -230,7 +279,7 @@ class BackupManagerTest {
         val text = app.export()
 
         val backup = BackupJson.decode(text)
-        assertEquals(listOf(custom), backup.exercises.map { it.id })
+        assertEquals(setOf(custom, "custom_full"), backup.exercises.map { it.id }.toSet())
         assertEquals(NOW, backup.createdAtMs)
         assertFalse(text.contains("Bundled"))
     }
@@ -307,10 +356,22 @@ class BackupManagerTest {
         assertEquals(restored, app.onlySet())
     }
 
-    /** Fills every table, and returns the id of the custom exercise. */
+    /**
+     * Fills every table, and returns the id of a custom exercise. Every field of every table differs
+     * from its default somewhere, so that one missing from the file shows.
+     */
     private suspend fun App.fill(): String {
         val custom = exercises.createCustom("Rope Climb 🎣", MuscleGroup.BACK, SetKind.BODYWEIGHT_REPS)
         exercises.setRestSec("bench", 90)
+        db.exerciseDao().insertOrIgnore(
+            listOf(
+                ExerciseEntity(
+                    id = "custom_full", name = "Dock \"Pull\" \\ \u010d\u0161\u017e", grp = MuscleGroup.CORE, equipment = "rope",
+                    kind = SetKind.TIMED, instructions = listOf("Hold \"on\".", "Pull\nhard."), isCustom = true,
+                    settingsNote = "Pin 4\nblue", restSec = 240, archived = true,
+                ),
+            ),
+        )
         val push = routines.create("Push")
         val pull = routines.create("Pull")
         routines.setExercises(pull, listOf(custom to 1, "squat" to 4))
@@ -319,7 +380,7 @@ class BackupManagerTest {
 
         val hevy = db.workoutDao().insert(
             WorkoutEntity(
-                title = "Old", startedAtMs = 1, endedAtMs = 9, note = "windy", status = WorkoutStatus.FINISHED,
+                title = "Old", startedAtMs = 1, endedAtMs = 9, note = "windy, \"gusts\"\r\n\u017eleb", status = WorkoutStatus.FINISHED,
                 source = WorkoutSource.HEVY, importKey = "hevy:Old|1",
             ),
         )
@@ -348,28 +409,61 @@ class BackupManagerTest {
 
     private suspend fun App.onlySet() = workouts.all().single().exercises.single().sets.single()
 
-    private suspend fun App.refusalOf(text: String): String {
-        try {
-            restore(text)
-        } catch (e: BackupFormatException) {
-            return e.message!!
+    private suspend fun App.refusalOf(text: String): String = refusalOf(text.toByteArray())
+
+    /** What restoring the file is refused with. Looking into it has to be refused with the same. */
+    private suspend fun App.refusalOf(file: ByteArray): String {
+        val messages = listOf<suspend () -> Unit>(
+            { backups.inspect(file.inputStream()) },
+            { backups.restore(file.inputStream()) },
+        ).map { read ->
+            try {
+                read()
+                throw AssertionError("the file was not refused: ${file.decodeToString()}")
+            } catch (e: BackupFormatException) {
+                e.message!!
+            }
         }
-        throw AssertionError("the file was not refused: $text")
+        assertEquals(messages[1], messages[0])
+        return messages[1]
     }
 
-    /** Routine ids are the only row ids in a file, and a restore gives new ones. */
-    private fun withRoutinesNumbered(text: String): Backup {
-        val backup = BackupJson.decode(text)
-        val numbers = backup.routines.withIndex().associate { (index, routine) -> routine.id to index.toLong() }
-        return backup.copy(
-            routines = backup.routines.map { it.copy(id = numbers.getValue(it.id)) },
-            workouts = backup.workouts.map { it.copy(routineId = it.routineId?.let(numbers::getValue)) },
+    /** All that the owner has entered, in the order the app shows it. */
+    private data class Contents(
+        val exercises: List<ExerciseEntity>,
+        val routines: List<RoutineWithExercises>,
+        val workouts: List<WorkoutWithExercises>,
+        val measurements: List<MeasurementEntity>,
+    )
+
+    /** The whole rows. Only generated ids are changed: a routine has its number in the list, the rest none. */
+    private suspend fun App.contents(): Contents {
+        val routines = routines.observeAll().first()
+        val numbers = routines.withIndex().associate { (index, item) -> item.routine.id to index.toLong() }
+        return Contents(
+            exercises = db.exerciseDao().all(),
+            routines = routines.map { item ->
+                item.copy(
+                    routine = item.routine.copy(id = numbers.getValue(item.routine.id)),
+                    exercises = item.exercises.map { it.copy(entry = it.entry.copy(id = 0, routineId = 0)) },
+                )
+            },
+            workouts = workouts.all().map { item ->
+                item.copy(
+                    workout = item.workout.copy(id = 0, routineId = item.workout.routineId?.let(numbers::getValue)),
+                    exercises = item.exercises.map { exercise ->
+                        exercise.copy(
+                            entry = exercise.entry.copy(id = 0, workoutId = 0),
+                            sets = exercise.sets.map { it.copy(id = 0, workoutExerciseId = 0) },
+                        )
+                    },
+                )
+            },
+            measurements = db.measurementDao().all().map { it.copy(id = 0) },
         )
     }
 
     private fun json(backup: Backup) = BackupJson.encode(backup)
 
     private fun custom(id: String) = BackupExercise(id, "Custom", MuscleGroup.CORE)
-
-    private fun withoutIds(set: SetEntryEntity) = set.copy(id = 0, workoutExerciseId = 0)
 }

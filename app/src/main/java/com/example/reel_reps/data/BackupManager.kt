@@ -32,6 +32,17 @@ import java.nio.charset.CharacterCodingException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** What a backup file holds, to be shown before it replaces everything. */
+data class BackupSummary(
+    val createdAtMs: Long,
+    val customExercises: Int,
+    val routines: Int,
+    val workouts: Int,
+    val sets: Int,
+    val measurements: Int,
+    val hasWorkoutInProgress: Boolean,
+)
+
 /** How much a restore put into the database. */
 data class RestoreResult(
     val customExercises: Int,
@@ -57,6 +68,21 @@ class BackupManager(
         out.flush()
     }
 
+    /** Writes nothing. Throws [BackupFormatException] for every file that [restore] would refuse. */
+    suspend fun inspect(input: InputStream): BackupSummary = withContext(Dispatchers.IO) {
+        val backup = BackupJson.decode(textOf(input))
+        checkUsable(backup)
+        BackupSummary(
+            createdAtMs = backup.createdAtMs,
+            customExercises = backup.exercises.size,
+            routines = backup.routines.size,
+            workouts = backup.workouts.size,
+            sets = backup.setCount(),
+            measurements = backup.measurements.size,
+            hasWorkoutInProgress = backup.workouts.any { it.status == BackupWorkoutStatus.IN_PROGRESS },
+        )
+    }
+
     /**
      * Replaces everything the owner has entered, the workout in progress included, with what is in
      * the file. Throws [BackupFormatException], and changes nothing, if the file cannot be used. All
@@ -66,12 +92,16 @@ class BackupManager(
         val backup = BackupJson.decode(textOf(input))
         writes.addAndAwait {
             db.withTransaction {
-                val bundledIds = db.exerciseDao().all().filterNot { it.isCustom }.map { it.id }.toSet()
-                backup.problem(bundledIds)?.let { throw BackupFormatException("This backup cannot be restored: $it.") }
+                checkUsable(backup)
                 clear()
                 write(backup)
             }
         }
+    }
+
+    private suspend fun checkUsable(backup: Backup) {
+        val bundledIds = db.exerciseDao().all().filterNot { it.isCustom }.map { it.id }.toSet()
+        backup.problem(bundledIds)?.let { throw BackupFormatException("This backup cannot be restored: $it.") }
     }
 
     private fun textOf(input: InputStream): String = try {
@@ -121,7 +151,7 @@ class BackupManager(
             customExercises = backup.exercises.size,
             routines = backup.routines.size,
             workouts = backup.workouts.size,
-            sets = backup.workouts.sumOf { workout -> workout.exercises.sumOf { it.sets.size } },
+            sets = backup.setCount(),
             measurements = backup.measurements.size,
         )
     }
@@ -189,9 +219,13 @@ class BackupManager(
             workouts.count { it.status == BackupWorkoutStatus.IN_PROGRESS } > 1 ->
                 "more than one workout is in progress"
             repeated(workouts.mapNotNull { it.importKey }) != null -> "the same import from Hevy is in it twice"
+            repeated(measurements.map { it.metric to it.atMs }) != null ->
+                "two measurements of the same kind have the same time"
             else -> null
         }
     }
+
+    private fun Backup.setCount() = workouts.sumOf { workout -> workout.exercises.sumOf { it.sets.size } }
 
     private fun <T> repeated(items: List<T>): T? =
         items.groupingBy { it }.eachCount().entries.firstOrNull { it.value > 1 }?.key

@@ -3,6 +3,9 @@ package com.example.reel_reps.core.backup
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetType
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
@@ -147,10 +150,10 @@ class BackupModelTest {
         assertNotNull(refusal("garbage {").cause)
     }
 
-    /** A file from before a field existed lacks that field, so all but the identity fields may be missing. */
+    /** A file from before a field existed lacks that field, so inside the lists all but the identity fields may be missing. */
     @Test fun missingFieldsTakeTheirDefaults() {
         val text = """
-            {"format": 1,
+            {"format": 1, "createdAtMs": 0, "meta": {},
              "exercises": [{"id": "custom_1", "group": "CORE"}],
              "exerciseSettings": [{"exerciseId": "a"}],
              "routines": [{"id": 7, "exercises": [{"exerciseId": "a"}]}, {"id": 8}],
@@ -199,18 +202,20 @@ class BackupModelTest {
             measurements = listOf(BackupMeasurement(atMs = 5, metric = "neck_cm", value = 0.0)),
             meta = emptyMap(),
         )
-        val nothing = Backup(
-            format = 1,
-            createdAtMs = 0,
-            exercises = emptyList(),
-            exerciseSettings = emptyList(),
-            routines = emptyList(),
-            workouts = emptyList(),
-            measurements = emptyList(),
-            meta = emptyMap(),
-        )
-        assertEquals(nothing, BackupJson.decode("""{"format": 1}"""))
         assertEquals(expected, BackupJson.decode(text))
+    }
+
+    /** An app that wrote a file wrote all of these, so a file without one is not whole. */
+    @Test fun aFileWithoutOneOfItsListsIsRefusedByName() {
+        val keys = listOf("createdAtMs", "exercises", "exerciseSettings", "routines", "workouts", "measurements", "meta")
+        val whole = Json.parseToJsonElement(BackupJson.encode(Backup())).jsonObject
+        assertEquals(keys.toSet() + "format", whole.keys)
+        for (key in keys) {
+            val message = refusal(JsonObject(whole - key).toString()).message.orEmpty()
+            assertTrue("$key: $message", message.endsWith("it lacks $key."))
+        }
+        val message = refusal("""{"format": 1}""").message.orEmpty()
+        assertTrue(message, keys.all { it in message })
     }
 
     /**

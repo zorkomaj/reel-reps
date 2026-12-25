@@ -35,8 +35,10 @@ class HevyCsvTest {
         reps: String = "",
         distance: String = "",
         duration: String = "",
-    ) = """"$title","$start","$end","$description","$exercise",,"$notes",""" +
-        """$index,"$type",$weight,$reps,$distance,$duration,"""
+        superset: String = "",
+        rpe: String = "",
+    ) = """"$title","$start","$end","$description","$exercise",$superset,"$notes",""" +
+        """$index,"$type",$weight,$reps,$distance,$duration,$rpe"""
 
     private fun parse(text: String) = HevyCsv.parse(text, ZoneOffset.UTC)
 
@@ -68,19 +70,63 @@ class HevyCsvTest {
                     HevySet(SetType.NORMAL, null, 2, null, null),
                 ),
             ),
-            HevyExercise("Anchor Row", "", listOf(HevySet(SetType.NORMAL, 31.5, 12, null, null))),
+            HevyExercise(
+                "Anchor Row",
+                "",
+                listOf(HevySet(SetType.NORMAL, 31.5, 12, null, null, hasRpe = true)),
+                inSuperset = true,
+            ),
         )
         assertEquals(expected, parse(twoWorkouts).first().exercises)
     }
 
-    @Test fun ordersSetsByIndex() {
+    @Test fun aSetIndexThatDoesNotGoUpStartsTheExerciseAgain() {
+        val exercises = parseRows(
+            row(exercise = "Rope Climb", index = "0", reps = "1"),
+            row(exercise = "Anchor Row", index = "0", reps = "10", notes = "first"),
+            row(exercise = "Anchor Row", index = "2", reps = "11"),
+            row(exercise = "Rope Climb", index = "1", reps = "2"),
+            row(exercise = "Anchor Row", index = "0", reps = "12", notes = "again"),
+            row(exercise = "Anchor Row", index = "1", reps = "13"),
+            row(exercise = "Anchor Row", index = "1", reps = "14"),
+        ).single().exercises
+        assertEquals(
+            listOf(
+                Triple("Rope Climb", "", listOf(1, 2)),
+                Triple("Anchor Row", "first", listOf(10, 11)),
+                Triple("Anchor Row", "again", listOf(12, 13)),
+                Triple("Anchor Row", "", listOf(14)),
+            ),
+            exercises.map { exercise -> Triple(exercise.title, exercise.notes, exercise.sets.map { it.reps }) },
+        )
+    }
+
+    @Test fun aSetWithoutAnIndexStaysWithTheEntryBeforeIt() {
         val sets = parseRows(
-            row(index = "10", reps = "3"),
-            row(index = "2", reps = "2"),
-            row(index = "0", reps = "1"),
-            row(index = "2", reps = "22"),
+            row(index = "", reps = "1"),
+            row(index = "0", reps = "2"),
+            row(index = "", reps = "3"),
+            row(index = "1", reps = "4"),
         ).single().exercises.single().sets
-        assertEquals(listOf(1, 2, 22, 3), sets.map { it.reps })
+        assertEquals(listOf(1, 2, 3, 4), sets.map { it.reps })
+    }
+
+    @Test fun whatTheAppCannotStoreIsMarked() {
+        assertEquals("dropset", setOf(row(type = "dropset")).unknownType)
+        assertEquals("failure", setOf(row(type = "failure")).unknownType)
+        for (type in listOf("normal", "warmup", "WarmUp", "")) assertEquals(null, setOf(row(type = type)).unknownType)
+        assertEquals(listOf(true, false), listOf("8.5", "").map { setOf(row(rpe = it)).hasRpe })
+        assertEquals(
+            listOf(true, false),
+            listOf("0", "").map { parseRows(row(superset = it)).single().exercises.single().inSuperset },
+        )
+    }
+
+    @Test fun theLocalStartIsTheSameInEveryZone() {
+        val text = "$header\n" + row(start = "09 Sept 2026, 07:05")
+        for (zone in listOf(ZoneOffset.UTC, ZoneId.of("Asia/Tokyo"))) {
+            assertEquals(LocalDateTime.of(2026, 9, 9, 7, 5), HevyCsv.parse(text, zone).single().startLocal)
+        }
     }
 
     @Test fun warmupType() {
@@ -141,6 +187,7 @@ class HevyCsvTest {
         val sets = listOf(HevySet(SetType.WARMUP, 60.0, 5, 2.0, 30))
         val expected = HevyWorkout(
             "Test Day",
+            LocalDateTime.of(2026, 11, 9, 7, 5),
             utc(2026, 11, 9, 7, 5),
             utc(2026, 11, 9, 8, 0),
             "easy",
@@ -229,10 +276,10 @@ class HevyCsvTest {
 
     @Test fun rowsOfOneWorkoutNeedNotBeAdjacent() {
         val workouts = parseRows(
-            row(title = "One", exercise = "Rope Climb", index = "1", reps = "2", description = "kept"),
+            row(title = "One", exercise = "Rope Climb", index = "0", reps = "2", description = "kept"),
             row(title = "Two", exercise = "Rope Climb", reps = "9"),
             row(title = "One", exercise = "Anchor Row", reps = "5", description = "ignored", end = "9 Nov 2026, 09:00"),
-            row(title = "One", exercise = "Rope Climb", index = "0", reps = "1", notes = "later note"),
+            row(title = "One", exercise = "Rope Climb", index = "1", reps = "1", notes = "later note"),
         )
         assertEquals(listOf("One", "Two"), workouts.map { it.title })
         val one = workouts.first()
@@ -240,7 +287,7 @@ class HevyCsvTest {
         assertEquals(utc(2026, 11, 9, 8, 0), one.endMs)
         assertEquals(listOf("Rope Climb", "Anchor Row"), one.exercises.map { it.title })
         assertEquals("later note", one.exercises.first().notes)
-        assertEquals(listOf(1, 2), one.exercises.first().sets.map { it.reps })
+        assertEquals(listOf(2, 1), one.exercises.first().sets.map { it.reps })
     }
 
     @Test fun sameTitleAtAnotherTimeIsAnotherWorkout() {

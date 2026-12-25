@@ -11,6 +11,7 @@ import com.example.reel_reps.data.db.WorkoutSource
 import com.example.reel_reps.data.db.WorkoutStatus
 import com.example.reel_reps.data.db.WorkoutWithExercises
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -83,7 +84,7 @@ class HevyImporterTest {
         val text = csv(row(exercise = "Anchor Row (Cable)"))
 
         val preview = preview(text)
-        assertEquals(listOf(TitleMatch("Anchor Row (Cable)", "row", "Cable Row", MatchSource.ALIAS)), preview.matches)
+        assertEquals(listOf(TitleMatch("Anchor Row (Cable)", "row", "Cable Row", SetKind.WEIGHT_REPS, MatchSource.ALIAS)), preview.matches)
         assertEquals(emptyList<String>(), preview.unmatchedTitles)
 
         import(text)
@@ -97,7 +98,7 @@ class HevyImporterTest {
         val text = csv(row(exercise = "rope CLIMB"))
 
         assertEquals(
-            listOf(TitleMatch("rope CLIMB", "climb", "Rope Climb", MatchSource.NAME)),
+            listOf(TitleMatch("rope CLIMB", "climb", "Rope Climb", SetKind.WEIGHT_REPS, MatchSource.NAME)),
             preview(text).matches,
         )
         import(text)
@@ -132,6 +133,10 @@ class HevyImporterTest {
             mapOf("Kettle Toss" to Resolution.UseExisting("no_such_id")),
         )
         assertTrue(gone.message, gone.message!!.contains("no_such_id"))
+        // The answer for one title must not leave its exercise behind when another title has none.
+        val half = mapOf("Kettle Toss" to Resolution.CreateCustom(MuscleGroup.CORE, SetKind.TIMED))
+        assertImportFails<IllegalArgumentException>(csv(row(exercise = "Kettle Toss"), row(exercise = "Net Haul")), half)
+        assertEquals(listOf("climb"), exercises.observe("", null).first().map { it.id })
         assertEquals(emptyList<WorkoutWithExercises>(), workouts.all())
     }
 
@@ -188,7 +193,7 @@ class HevyImporterTest {
         assertEquals(end, workout.endedAtMs)
         assertEquals(WorkoutStatus.FINISHED, workout.status)
         assertEquals(WorkoutSource.HEVY, workout.source)
-        assertEquals("hevy:Test Day|${workout.startedAtMs}", workout.importKey)
+        assertEquals("hevy:Test Day|2026-11-09T07:05", workout.importKey)
         assertEquals(listOf("climb", "row"), imported.exercises.map { it.entry.exerciseId })
         assertEquals(listOf(0, 1), imported.exercises.map { it.entry.position })
         assertEquals(listOf("slow", ""), imported.exercises.map { it.entry.note })
@@ -239,6 +244,7 @@ class HevyImporterTest {
                 "Test Day, 9 Nov 2026 07:05, Rope Climb, set 1: negative weight left out",
                 "Test Day, 9 Nov 2026 07:05, Rope Climb, set 2: negative reps, distance left out",
                 "Test Day, 9 Nov 2026 07:05, Dead Hang, set 1: negative duration left out",
+                "Test Day, 9 Nov 2026 07:05, Dead Hang, set 1: stored without any value",
             ),
             preview(text).warnings,
         )
@@ -246,7 +252,7 @@ class HevyImporterTest {
         val (climb, hang) = workouts.all().single().exercises
         assertEquals(listOf(null to 8, 20.0 to null, 0.0 to 0), climb.sets.map { it.weightKg to it.reps })
         assertEquals(listOf(null), hang.sets.map { it.durationSec })
-        assertEquals(emptyList<String>(), preview(csv(row(exercise = "Rope Climb"))).warnings)
+        assertEquals(emptyList<String>(), preview(csv(row(title = "Second", exercise = "Rope Climb", weight = "20", reps = "5"))).warnings)
     }
 
     @Test
@@ -337,12 +343,14 @@ class HevyImporterTest {
         val gate = CompletableDeferred<Unit>()
         writes.add { gate.await() }
         writes.add { workouts.setDone(sets[1].id, NOW + 1) }
-        val import = scope.async { import(csv(row(exercise = "Rope Climb"))) }
+        // The first one is the workout in progress itself, by title and start.
+        val text = csv(row(exercise = "Rope Climb"), row(title = "Second", exercise = "Rope Climb"))
+        val import = scope.async { import(text) }
         withContext(Dispatchers.Default) { delay(500) }
         assertEquals(listOf(id), workouts.all().map { it.workout.id })
         gate.complete(Unit)
 
-        assertEquals(1, import.await().workoutsAdded)
+        assertEquals(ImportResult(workoutsAdded = 1, setsAdded = 1, skipped = 1), import.await())
         val current = workouts.observeInProgress().first()!!
         assertEquals(id, current.workout.id)
         assertEquals(listOf(NOW, NOW + 1), current.exercises.single().sets.map { it.doneAtMs })
@@ -358,8 +366,9 @@ class HevyImporterTest {
             "16 Nov 2026, 07:05",71,80
         """.trimIndent()
 
-        assertEquals(3, importer.importMeasurements(text, ZoneOffset.UTC))
-        assertEquals(3, importer.importMeasurements(text, ZoneOffset.UTC))
+        repeat(2) {
+            assertEquals(MeasurementsImportResult(stored = 3, leftOut = 0), importer.importMeasurements(text, ZoneOffset.UTC))
+        }
 
         assertEquals(listOf(71.0, 71.5), measurements.observe("weight_kg").first().map { it.value })
         assertEquals(listOf(80.0), measurements.observe("waist_cm").first().map { it.value })
@@ -369,6 +378,151 @@ class HevyImporterTest {
         } catch (_: HevyCsvException) {
         }
         assertEquals(listOf(71.0, 71.5), measurements.observe("weight_kg").first().map { it.value })
+    }
+
+    @Test
+    fun negativeMeasurementsAreLeftOut() = runTest {
+        val text = """
+            "date","weight_kg","waist_cm"
+            "9 Nov 2026, 07:05",-71.5,80
+        """.trimIndent()
+
+        assertEquals(MeasurementsImportResult(stored = 1, leftOut = 1), importer.importMeasurements(text, ZoneOffset.UTC))
+        assertEquals(listOf("waist_cm" to 80.0), db.measurementDao().all().map { it.metric to it.value })
+    }
+
+    /** What an export for Hevy leads to: Hevy gives the workout back to the minute, and with its own key. */
+    @Test
+    fun aWorkoutLoggedHereIsNotAddedAgain() = runTest {
+        library("climb", "Rope Climb")
+        val zone = ZoneId.of("Europe/Ljubljana")
+        workouts.logSessionAt("test day ", utc("2026-11-09T06:05:37Z"))
+        val text = csv(
+            row(exercise = "Rope Climb", reps = "5"),
+            row(start = "9 Nov 2026, 07:06", exercise = "Rope Climb", reps = "6"),
+        )
+
+        assertEquals(1, importer.preview(text, zone).alreadyImported)
+        assertEquals(ImportResult(workoutsAdded = 1, setsAdded = 1, skipped = 1), importer.import(text, zone, emptyMap()))
+        assertEquals(listOf("test day ", "Test Day"), workouts.all().map { it.workout.title })
+    }
+
+    @Test
+    fun theSameFileUnderAnotherZoneAddsNothing() = runTest {
+        library("climb", "Rope Climb")
+        val text = csv(row(start = "9 Sep 2026, 07:05", end = "9 Sep 2026, 08:00", exercise = "Rope Climb"))
+        import(text)
+
+        for (zone in listOf(ZoneId.of("Asia/Tokyo"), ZoneId.of("America/New_York"))) {
+            val other = text.replace("9 Sep", "09 Sept")
+            assertEquals(1, importer.preview(other, zone).alreadyImported)
+            assertEquals(ImportResult(0, 0, skipped = 1), importer.import(other, zone, emptyMap()))
+        }
+    }
+
+    @Test
+    fun aRenamedOrMovedWorkoutIsListedAsOverlapping() = runTest {
+        library("climb", "Rope Climb")
+        import(csv(row(exercise = "Rope Climb")))
+        val text = csv(
+            row(exercise = "Rope Climb"),
+            row(title = "Renamed", exercise = "Rope Climb"),
+            row(start = "9 Nov 2026, 07:30", exercise = "Rope Climb"),
+            row(title = "Next", start = "9 Nov 2026, 08:00", end = "9 Nov 2026, 09:00", exercise = "Rope Climb"),
+        )
+
+        assertEquals(
+            listOf(
+                "Renamed, 9 Nov 2026 07:05: overlaps Test Day, 9 Nov 2026 07:05",
+                "Test Day, 9 Nov 2026 07:30: overlaps Test Day, 9 Nov 2026 07:05",
+            ),
+            preview(text).overlapping,
+        )
+        assertEquals(ImportResult(workoutsAdded = 3, setsAdded = 3, skipped = 1), import(text))
+        assertEquals(emptyList<String>(), preview(text).overlapping)
+    }
+
+    @Test
+    fun whatIsLeftOutIsSummedUp() = runTest {
+        library("climb", "Rope Climb")
+        library("plank", "Plank", SetKind.TIMED)
+        val text = csv(
+            row(exercise = "Plank", index = 0, weight = "10", reps = "1", duration = "60", superset = "0"),
+            row(exercise = "Plank", index = 1, weight = "10", reps = "1", duration = "60", superset = "0"),
+            row(exercise = "Plank", index = 2, reps = "1", duration = "60"),
+            row(exercise = "Rope Climb", index = 0, reps = "5", duration = "30", distance = "1.5", rpe = "8", type = "dropset"),
+            row(exercise = "Rope Climb", index = 1, reps = "5", rpe = "9", type = "failure"),
+            row(title = "Second", exercise = "Rope Climb", index = 0, reps = "5", rpe = "9.5", type = "dropset"),
+            row(title = "Second", exercise = "Kettle Toss", index = 0, weight = "20", duration = "30"),
+        )
+
+        assertEquals(
+            listOf(
+                "Plank: weight and reps left out on 2 sets (timed exercise)",
+                "Plank: reps left out on 1 set (timed exercise)",
+                "Rope Climb: duration left out on 1 set (weight exercise)",
+                "Distance left out on 1 set",
+                "RPE left out on 3 sets",
+                "Superset left out on 1 exercise",
+                "Stored as normal sets: 2 dropset, 1 failure",
+            ),
+            preview(text).warnings,
+        )
+    }
+
+    @Test
+    fun aSetLeftWithoutAnyValueIsNamed() = runTest {
+        library("climb", "Rope Climb")
+        val text = csv(
+            row(exercise = "Rope Climb", index = 0, reps = "5"),
+            row(exercise = "Rope Climb", index = 1, duration = "30"),
+            row(exercise = "Kettle Toss"),
+        )
+
+        assertEquals(
+            listOf(
+                "Rope Climb: duration left out on 1 set (weight exercise)",
+                "Test Day, 9 Nov 2026 07:05, Rope Climb, set 2: stored without any value",
+            ),
+            preview(text).warnings,
+        )
+    }
+
+    @Test
+    fun anExerciseDoneTwiceStaysTwoEntries() = runTest {
+        library("climb", "Rope Climb")
+        library("row", "Cable Row")
+        import(
+            csv(
+                row(exercise = "Rope Climb", index = 0, reps = "5", notes = "fresh"),
+                row(exercise = "Anchor Row (Cable)", index = 0, reps = "9"),
+                row(exercise = "Rope Climb", index = 0, reps = "3", notes = "tired"),
+            ),
+        )
+
+        assertEquals(
+            listOf(Triple("climb", "fresh", 5), Triple("row", "", 9), Triple("climb", "tired", 3)),
+            workouts.all().single().exercises.map { Triple(it.exercise.id, it.entry.note, it.sets.single().reps) },
+        )
+    }
+
+    @Test
+    fun titlesThatDifferOnlyInCaseMakeOneCustomExercise() = runTest {
+        val custom = Resolution.CreateCustom(MuscleGroup.CORE, SetKind.BODYWEIGHT_REPS)
+        import(
+            csv(row(exercise = "Kettle Toss"), row(exercise = "kettle toss")),
+            mapOf("Kettle Toss" to custom, "kettle toss" to custom),
+        )
+
+        assertEquals(listOf("Kettle Toss"), exercises.observe("", null).first().map { it.name })
+        assertEquals(2, workouts.all().single().exercises.size)
+    }
+
+    /** A finished workout of the app with one done set, a few seconds into a minute. */
+    private suspend fun WorkoutRepository.logSessionAt(title: String, startMs: Long) {
+        val id = start(null, title, startMs)
+        logExercise(id, "climb", startMs + 1, 50.0 to 5)
+        finish(id, startMs + 60 * 60_000)
     }
 
     private suspend fun preview(text: String) = importer.preview(text, ZoneOffset.UTC)
@@ -410,8 +564,10 @@ class HevyImporterTest {
         reps: String = "",
         distance: String = "",
         duration: String = "",
-    ) = """"$title","$start","$end","$description","$exercise",,"$notes",""" +
-        """$index,"$type",$weight,$reps,$distance,$duration,"""
+        superset: String = "",
+        rpe: String = "",
+    ) = """"$title","$start","$end","$description","$exercise",$superset,"$notes",""" +
+        """$index,"$type",$weight,$reps,$distance,$duration,$rpe"""
 
     private companion object {
         const val HEADER =

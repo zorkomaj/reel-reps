@@ -15,6 +15,13 @@ import kotlinx.serialization.json.longOrNull
 private const val CURRENT_FORMAT = 1
 
 /**
+ * What every file of format 1 holds, even when it is empty. A file without one of these is not whole,
+ * and restoring it would delete data. Fields added later do not belong here: older files lack them.
+ */
+private val ALWAYS_WRITTEN =
+    listOf("createdAtMs", "exercises", "exerciseSettings", "routines", "workouts", "measurements", "meta")
+
+/**
  * Everything the owner has entered, without the bundled exercise library. Lists are in the app's
  * order, so no positions are stored.
  *
@@ -123,7 +130,7 @@ object BackupJson {
         val root = parse(text)
         // Before the rest: a newer file may hold fields in shapes this app cannot decode.
         checkFormat(root)
-        return try {
+        val backup = try {
             json.decodeFromJsonElement<Backup>(root)
         } catch (e: IllegalArgumentException) {
             throw BackupFormatException("This backup is damaged: part of it cannot be read.", e)
@@ -131,6 +138,8 @@ object BackupJson {
             // Deeply nested objects do parse, but putting them in an error message overflows.
             throw tooDeep(e)
         }
+        checkComplete(root)
+        return backup
     }
 
     private fun parse(text: String): JsonObject {
@@ -146,6 +155,13 @@ object BackupJson {
 
     private fun tooDeep(e: StackOverflowError) =
         BackupFormatException("This file is not a backup: it is nested too deeply to read.", e)
+
+    private fun checkComplete(root: JsonObject) {
+        val missing = ALWAYS_WRITTEN.filter { it !in root }
+        if (missing.isNotEmpty()) {
+            throw BackupFormatException("This backup is not complete: it lacks ${missing.joinToString()}.")
+        }
+    }
 
     private fun checkFormat(root: JsonObject) {
         val format = (root["format"] as? JsonPrimitive)

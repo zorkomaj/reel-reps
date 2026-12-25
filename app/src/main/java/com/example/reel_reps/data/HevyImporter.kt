@@ -15,10 +15,13 @@ import com.example.reel_reps.data.db.SetEntryEntity
 import com.example.reel_reps.data.db.WorkoutEntity
 import com.example.reel_reps.data.db.WorkoutExerciseEntity
 import com.example.reel_reps.data.db.WorkoutSource
+import com.example.reel_reps.data.db.WorkoutSpan
 import com.example.reel_reps.data.db.WorkoutStatus
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,12 +29,19 @@ import kotlinx.coroutines.withContext
 enum class MatchSource { ALIAS, NAME }
 
 /** The exercise that a Hevy title was found to mean, and how. */
-data class TitleMatch(val title: String, val exerciseId: String, val exerciseName: String, val source: MatchSource)
+data class TitleMatch(
+    val title: String,
+    val exerciseId: String,
+    val exerciseName: String,
+    /** Decides which values of a set are stored. */
+    val kind: SetKind,
+    val source: MatchSource,
+)
 
 /**
  * What an import would do. [workouts] and [sets] count the whole file, [alreadyImported] the
- * workouts of it that would be skipped. [unmatchedTitles] and [warnings] leave the skipped workouts
- * out: about those there is nothing to decide.
+ * workouts of it that are here already and would be skipped. [unmatchedTitles], [warnings] and
+ * [overlapping] leave those out: about them there is nothing to decide.
  */
 data class ImportPreview(
     val workouts: Int,
@@ -40,11 +50,16 @@ data class ImportPreview(
     /** Titles that need a [Resolution] before the file can be imported. */
     val unmatchedTitles: List<String>,
     val matches: List<TitleMatch> = emptyList(),
-    /** One line for each set with a value that will be left out. */
+    /** What will be left out, in words. Says nothing yet of values an unmatched title may lose. */
     val warnings: List<String> = emptyList(),
+    /** New workouts during another one, which may be the same one renamed. They are imported too. */
+    val overlapping: List<String> = emptyList(),
 )
 
 data class ImportResult(val workoutsAdded: Int, val setsAdded: Int, val skipped: Int)
+
+/** [leftOut] counts negative values. */
+data class MeasurementsImportResult(val stored: Int, val leftOut: Int)
 
 /** The owner's answer to what a Hevy title means. */
 sealed interface Resolution {
@@ -70,15 +85,16 @@ class HevyImporter(
     suspend fun preview(text: String, zone: ZoneId): ImportPreview = withContext(Dispatchers.Default) {
         val workouts = HevyCsv.parse(text, zone)
         val library = Library(db.exerciseDao().all(), aliases())
-        val imported = db.workoutDao().importKeys().toSet()
-        val new = workouts.filter { it.importKey !in imported }
+        val present = Present(db.workoutDao().spans(), zone)
+        val new = workouts.filterNot(present::has)
         ImportPreview(
             workouts = workouts.size,
             sets = workouts.sumOf { it.setCount },
             alreadyImported = workouts.size - new.size,
             unmatchedTitles = new.titles().filter { library.match(it) == null },
             matches = workouts.titles().mapNotNull(library::match),
-            warnings = new.flatMap { it.warnings(zone) },
+            warnings = importWarnings(new) { library.match(it)?.kind },
+            overlapping = new.mapNotNull(present::overlap),
         )
     }
 
@@ -93,8 +109,8 @@ class HevyImporter(
             val aliases = aliases()
             writes.addAndAwait {
                 db.withTransaction {
-                    val imported = db.workoutDao().importKeys().toSet()
-                    val new = workouts.filter { it.importKey !in imported }
+                    val present = Present(db.workoutDao().spans(), zone)
+                    val new = workouts.filterNot(present::has)
                     val exerciseByTitle = resolve(new.titles(), aliases, resolutions)
                     new.forEach { insert(it, exerciseByTitle) }
                     ImportResult(new.size, new.sumOf { it.setCount }, skipped = workouts.size - new.size)
@@ -102,14 +118,15 @@ class HevyImporter(
             }
         }
 
-    /** Returns the number of values in the file. One that is already there for its time is replaced. */
-    suspend fun importMeasurements(text: String, zone: ZoneId): Int = withContext(Dispatchers.Default) {
-        val rows = HevyMeasurements.parse(text, zone)
-        writes.addAndAwait {
-            db.withTransaction { rows.forEach { db.measurementDao().upsert(it.atMs, it.metric, it.value) } }
+    /** A value that is already there for its time is replaced. Negative ones are left out. */
+    suspend fun importMeasurements(text: String, zone: ZoneId): MeasurementsImportResult =
+        withContext(Dispatchers.Default) {
+            val (rows, negative) = HevyMeasurements.parse(text, zone).partition { it.value >= 0 }
+            writes.addAndAwait {
+                db.withTransaction { rows.forEach { db.measurementDao().upsert(it.atMs, it.metric, it.value) } }
+            }
+            MeasurementsImportResult(stored = rows.size, leftOut = negative.size)
         }
-        rows.size
-    }
 
     private suspend fun resolve(
         titles: List<String>,
@@ -123,16 +140,26 @@ class HevyImporter(
                 is Resolution.UseExisting -> requireNotNull(library.byId[resolution.exerciseId]) {
                     "There is no exercise ${resolution.exerciseId} to use for \"$title\""
                 }
-                is Resolution.CreateCustom -> library.customLike(title, resolution) ?: create(title, resolution)
+                is Resolution.CreateCustom -> null
             }
         }
-        val missing = found.filterValues { it == null }.keys
+        val missing = found.filter { (title, exercise) -> exercise == null && title !in resolutions }.keys
         require(missing.isEmpty()) { "Not yet known which exercise is meant by: ${missing.joinToString()}" }
-        return found.mapValues { (_, exercise) -> exercise!! }
+
+        val customs = library.customs.toMutableList()
+        return found.mapValues { (title, exercise) ->
+            exercise ?: customLike(title, resolutions.getValue(title) as Resolution.CreateCustom, customs)
+        }
     }
 
-    private suspend fun create(title: String, wanted: Resolution.CreateCustom): ExerciseEntity =
-        exercises.get(exercises.createCustom(title, wanted.group, wanted.kind))!!
+    /** One of [customs] that is exactly what is wanted, or else a new one, which is added to them. */
+    private suspend fun customLike(
+        title: String,
+        wanted: Resolution.CreateCustom,
+        customs: MutableList<ExerciseEntity>,
+    ): ExerciseEntity = customs.firstOrNull {
+        it.name.equals(title, ignoreCase = true) && it.grp == wanted.group && it.kind == wanted.kind
+    } ?: exercises.get(exercises.createCustom(title, wanted.group, wanted.kind))!!.also { customs += it }
 
     private suspend fun insert(workout: HevyWorkout, exerciseByTitle: Map<String, ExerciseEntity>) {
         val workoutId = db.workoutDao().insert(
@@ -162,39 +189,18 @@ class HevyImporter(
         }
     }
 
-    /** Keeps the values that the kind uses, and of those only the ones that make sense. */
     private fun HevySet.toEntity(entryId: Long, position: Int, kind: SetKind, doneAtMs: Long): SetEntryEntity {
-        val timed = kind == SetKind.TIMED
+        val perf = perf(kind)
         return SetEntryEntity(
             workoutExerciseId = entryId,
             position = position,
             type = type,
-            weightKg = weightKg?.takeIf { !timed && it >= 0 },
-            reps = reps?.takeIf { !timed && it >= 0 },
-            durationSec = durationSec?.takeIf { timed && it >= 0 },
+            weightKg = perf.weightKg,
+            reps = perf.reps,
+            durationSec = perf.durationSec,
             doneAtMs = doneAtMs,
         )
     }
-
-    private fun HevyWorkout.warnings(zone: ZoneId): List<String> {
-        val start = WARNING_DATE.format(Instant.ofEpochMilli(startMs).atZone(zone))
-        return exercises.flatMap { exercise ->
-            exercise.sets.mapIndexedNotNull { index, set ->
-                val negative = set.negativeValues()
-                if (negative.isEmpty()) return@mapIndexedNotNull null
-                "$title, $start, ${exercise.title}, set ${index + 1}: negative ${negative.joinToString()} left out"
-            }
-        }
-    }
-
-    private fun HevySet.negativeValues(): List<String> = listOfNotNull(
-        "weight".takeIf { (weightKg ?: 0.0) < 0 },
-        "reps".takeIf { (reps ?: 0) < 0 },
-        "duration".takeIf { (durationSec ?: 0) < 0 },
-        "distance".takeIf { (distanceKm ?: 0.0) < 0 },
-    )
-
-    private val HevyWorkout.importKey get() = "hevy:$title|$startMs"
 
     private val HevyWorkout.setCount get() = exercises.sumOf { it.sets.size }
 
@@ -205,22 +211,47 @@ class HevyImporter(
     private class Library(all: List<ExerciseEntity>, private val aliases: Map<String, String>) {
         val byId = all.associateBy { it.id }
 
-        private val customs = all.filter { it.isCustom }
+        val customs = all.filter { it.isCustom }
 
         // Of equal names the first one counts, and a bundled exercise comes before a custom one.
         private val byName = all.sortedBy { it.isCustom }.asReversed().associateBy { it.name.lowercase() }
 
         fun match(title: String): TitleMatch? {
-            byId[aliases[title]]?.let { return TitleMatch(title, it.id, it.name, MatchSource.ALIAS) }
-            return byName[title.lowercase()]?.let { TitleMatch(title, it.id, it.name, MatchSource.NAME) }
-        }
-
-        fun customLike(title: String, wanted: Resolution.CreateCustom): ExerciseEntity? = customs.firstOrNull {
-            it.name.equals(title, ignoreCase = true) && it.grp == wanted.group && it.kind == wanted.kind
+            byId[aliases[title]]?.let { return TitleMatch(title, it.id, it.name, it.kind, MatchSource.ALIAS) }
+            return byName[title.lowercase()]?.let { TitleMatch(title, it.id, it.name, it.kind, MatchSource.NAME) }
         }
     }
 
+    /** The workouts in the database, to find those of a file among them. */
+    private class Present(private val spans: List<WorkoutSpan>, private val zone: ZoneId) {
+        private val keys = spans.mapNotNull { it.importKey }.toSet()
+        private val starts = spans.map { it.title.comparable() to it.startMinute() }.toSet()
+
+        /**
+         * The key finds an import again under any time zone. The title and minute find a workout that
+         * was logged here, exported, and comes back from Hevy, which has no seconds.
+         */
+        fun has(workout: HevyWorkout): Boolean =
+            workout.importKey in keys || (workout.title.comparable() to workout.startLocal) in starts
+
+        /** Names [workout], and the one here that it starts together with or during, if there is one. */
+        fun overlap(workout: HevyWorkout): String? = spans.firstOrNull { span ->
+            span.startMinute() == workout.startLocal ||
+                workout.startMs >= span.startedAtMs && workout.startMs < (span.endedAtMs ?: span.startedAtMs)
+        }?.let {
+            "${workoutName(workout.title, workout.startLocal)}: overlaps ${workoutName(it.title, it.startMinute())}"
+        }
+
+        private fun WorkoutSpan.startMinute(): LocalDateTime =
+            Instant.ofEpochMilli(startedAtMs).atZone(zone).toLocalDateTime().truncatedTo(ChronoUnit.MINUTES)
+
+        private fun String.comparable() = trim().lowercase()
+    }
+
     private companion object {
-        val WARNING_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM uuuu HH:mm", Locale.ENGLISH)
+        val KEY_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm", Locale.ROOT)
+
+        /** The start as the file has it, so that a change of time zone does not make it another workout. */
+        val HevyWorkout.importKey get() = "hevy:$title|${KEY_DATE.format(startLocal)}"
     }
 }

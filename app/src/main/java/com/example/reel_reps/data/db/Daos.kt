@@ -131,8 +131,8 @@ interface WorkoutDao {
     @Query("SELECT * FROM workout ORDER BY id")
     suspend fun all(): List<WorkoutWithExercises>
 
-    @Query("SELECT importKey FROM workout WHERE importKey IS NOT NULL")
-    suspend fun importKeys(): List<String>
+    @Query("SELECT title, startedAtMs, endedAtMs, importKey FROM workout ORDER BY startedAtMs, id")
+    suspend fun spans(): List<WorkoutSpan>
 
     @Query("SELECT EXISTS(SELECT 1 FROM workout WHERE status = 'IN_PROGRESS')")
     suspend fun hasInProgress(): Boolean

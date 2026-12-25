@@ -17,12 +17,22 @@ data class HevySet(
     val reps: Int?,
     val distanceKm: Double?,
     val durationSec: Int?,
+    /** Hevy's name for a type this app does not have, such as "dropset". [type] is then normal. */
+    val unknownType: String? = null,
+    val hasRpe: Boolean = false,
 )
 
-data class HevyExercise(val title: String, val notes: String, val sets: List<HevySet>)
+data class HevyExercise(
+    val title: String,
+    val notes: String,
+    val sets: List<HevySet>,
+    val inSuperset: Boolean = false,
+)
 
+/** [startLocal] is the start as the file has it, whatever the time zone. */
 data class HevyWorkout(
     val title: String,
+    val startLocal: LocalDateTime,
     val startMs: Long,
     val endMs: Long,
     val description: String,
@@ -37,18 +47,20 @@ object HevyCsv {
     /** The workouts, oldest first. The file's dates are local times in [zone]. */
     fun parse(text: String, zone: ZoneId): List<HevyWorkout> =
         readSetRows(text, zone)
-            .groupBy { it.title to it.startMs }.values
+            .groupBy { it.title to it.startLocal }.values
             .map(::workout)
             .sortedBy { it.startMs }
 
     private class SetRow(
         val title: String,
+        val startLocal: LocalDateTime,
         val startMs: Long,
         val endMs: Long,
         val description: String,
         val exerciseTitle: String,
         val exerciseNotes: String,
         val setIndex: Int?,
+        val inSuperset: Boolean,
         val set: HevySet,
     )
 
@@ -66,21 +78,27 @@ object HevyCsv {
         val reps = table.column("reps")
         val distance = table.column("distance_km")
         val duration = table.column("duration_seconds")
+        val superset = table.columnOrNull("superset_id")
+        val rpe = table.columnOrNull("rpe")
         return table.rows.map { row ->
             SetRow(
                 title = row[title],
+                startLocal = row.localTime(startTime),
                 startMs = row.epochMs(startTime, zone),
                 endMs = row.epochMs(endTime, zone),
                 description = row[description],
                 exerciseTitle = row[exerciseTitle],
                 exerciseNotes = row[exerciseNotes],
                 setIndex = row.wholeNumber(setIndex),
+                inSuperset = superset != null && row[superset].isNotEmpty(),
                 set = HevySet(
                     type = if (row[setType].equals("warmup", ignoreCase = true)) SetType.WARMUP else SetType.NORMAL,
                     weightKg = row.decimal(weight),
                     reps = row.wholeNumber(reps),
                     distanceKm = row.decimal(distance),
                     durationSec = row.wholeNumber(duration),
+                    unknownType = row[setType].takeUnless { it.isEmpty() || it.lowercase() in KNOWN_TYPES },
+                    hasRpe = rpe != null && row[rpe].isNotEmpty(),
                 ),
             )
         }
@@ -88,32 +106,64 @@ object HevyCsv {
 
     private fun workout(rows: List<SetRow>): HevyWorkout {
         val first = rows.first()
-        val exercises = rows.groupBy { it.exerciseTitle }.map { (title, sets) -> exercise(title, sets) }
-        return HevyWorkout(first.title, first.startMs, first.endMs, first.description, exercises)
+        return HevyWorkout(
+            title = first.title,
+            startLocal = first.startLocal,
+            startMs = first.startMs,
+            endMs = first.endMs,
+            description = first.description,
+            exercises = entries(rows).map(::exercise),
+        )
     }
 
-    /** Sorting is stable, so equal indexes keep file order. A set without an index goes last. */
-    private fun exercise(title: String, rows: List<SetRow>) = HevyExercise(
-        title = title,
+    /**
+     * The rows of each exercise, in file order. Nothing in the file says that an exercise was done a
+     * second time in the workout, except that its set index does not go up any more.
+     */
+    private fun entries(rows: List<SetRow>): List<List<SetRow>> {
+        val entries = mutableListOf<MutableList<SetRow>>()
+        val latest = mutableMapOf<String, MutableList<SetRow>>()
+        for (row in rows) {
+            val entry = latest[row.exerciseTitle]?.takeIf { row.continues(it) }
+                ?: mutableListOf<SetRow>().also {
+                    entries += it
+                    latest[row.exerciseTitle] = it
+                }
+            entry += row
+        }
+        return entries
+    }
+
+    /** A set without an index belongs to the entry before it. */
+    private fun SetRow.continues(entry: List<SetRow>): Boolean {
+        val last = entry.mapNotNull { it.setIndex }.lastOrNull()
+        return setIndex == null || last == null || setIndex > last
+    }
+
+    private fun exercise(rows: List<SetRow>) = HevyExercise(
+        title = rows.first().exerciseTitle,
         notes = rows.firstOrNull { it.exerciseNotes.isNotEmpty() }?.exerciseNotes.orEmpty(),
-        sets = rows.sortedBy { it.setIndex ?: Int.MAX_VALUE }.map { it.set },
+        sets = rows.map { it.set },
+        inSuperset = rows.any { it.inSuperset },
     )
+
+    private val KNOWN_TYPES = setOf("normal", "warmup")
 }
 
 internal class CsvTable(val header: List<String>, val rows: List<CsvRow>) {
-    fun column(name: String): Int {
-        val index = header.indexOf(name)
-        if (index < 0) throw HevyCsvException("missing column: $name")
-        return index
-    }
+    fun column(name: String): Int = columnOrNull(name) ?: throw HevyCsvException("missing column: $name")
+
+    fun columnOrNull(name: String): Int? = header.indexOf(name).takeIf { it >= 0 }
 }
 
 /** One record, with the 1-based line of the file it starts on. */
 internal class CsvRow(private val line: Int, val fields: List<String>) {
     operator fun get(column: Int): String = fields[column]
 
-    fun epochMs(column: Int, zone: ZoneId): Long = try {
-        LocalDateTime.parse(this[column], DATE_FORMAT).atZone(zone).toInstant().toEpochMilli()
+    fun epochMs(column: Int, zone: ZoneId): Long = localTime(column).atZone(zone).toInstant().toEpochMilli()
+
+    fun localTime(column: Int): LocalDateTime = try {
+        LocalDateTime.parse(this[column], DATE_FORMAT)
     } catch (_: DateTimeParseException) {
         fail("cannot read date \"${this[column]}\"")
     }

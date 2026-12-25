@@ -185,6 +185,9 @@ data class WorkoutSummary(
     val source: String,
 )
 
+/** When a workout took place, to recognise it in an import. */
+data class WorkoutSpan(val title: String, val startedAtMs: Long, val endedAtMs: Long?, val importKey: String?)
+
 /** One done set of a finished workout. */
 data class DoneSetRow(
     val workoutId: Long,
