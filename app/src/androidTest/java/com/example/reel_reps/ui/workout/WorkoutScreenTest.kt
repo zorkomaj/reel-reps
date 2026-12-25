@@ -307,6 +307,28 @@ class WorkoutScreenTest {
 
     private fun setsOfTheFirstExercise(): Int = storedSets().size
 
+    /**
+     * Puts away what the casts so far have caught, which is shown over the screen and takes its place for
+     * a screen reader too. The dice decide whether there is anything. A tick lands the cast before it.
+     */
+    private fun seeTheCatches() {
+        val container = shownContainer()
+        runBlocking { container.workoutWrites.addAndAwait {} }
+        val keepLifting = hasText("Keep lifting") and hasClickAction()
+        waitUntil {
+            if (count(keepLifting) > 0) compose.onNode(keepLifting).performClick()
+            count(keepLifting) == 0 && runBlocking { container.gameReads.unseen.first() }.isEmpty()
+        }
+        compose.mainClock.advanceTimeBy(400) // the screen takes no taps just after
+    }
+
+    /** As at the end of a rest, so that the next tick has nothing to land. */
+    private fun landAndSeeTheCatch() {
+        val container = shownContainer()
+        runBlocking { container.workoutWrites.addAndAwait { container.gameWriter.landWaiting(fullRest = false) } }
+        seeTheCatches()
+    }
+
     @Test
     fun aDoubleTapAddsOneSet() {
         val place = tapAddSetAndWaitForItsRow()
@@ -360,6 +382,7 @@ class WorkoutScreenTest {
         tickOf("1").performClick()
         tickOf("2").performClick() // another set is not held up
         letTimePass()
+        seeTheCatches()
         waitForDone("2")
         val sets = storedSets()
         assertEquals(listOf(true, true, false), sets.map { it.doneAtMs != null })
@@ -385,7 +408,7 @@ class WorkoutScreenTest {
     fun aDoubleTapThatLandsOnAnEarlierSetLeavesItLogged() {
         tickAndSeeItDone("1")
         letTimePass()
-        compose.mainClock.advanceTimeBy(400)
+        landAndSeeTheCatch()
         tickAndSeeItDone("2")
         tickOf("1").performClick()
         letTimePass()
@@ -414,6 +437,7 @@ class WorkoutScreenTest {
         openWorkout()
         for (set in listOf("1", "2", "3")) {
             tickOf(set).performScrollTo().performClick()
+            seeTheCatches()
             waitForDone(set)
         }
         list.performScrollToNode(hasText("Best of last 3: 3 × 12 @ 32 kg"))
@@ -528,6 +552,7 @@ class WorkoutScreenTest {
         openWorkout()
         for (set in listOf("1", "2", "3")) {
             tickOf(set).performScrollTo().performClick()
+            seeTheCatches()
             waitForDone(set)
         }
         // From the top, so that a remembered place in the list cannot pass for the right one.
@@ -556,14 +581,11 @@ class WorkoutScreenTest {
         tickOf("1").assertIsOn()
         compose.onNodeWithText("Finish").performClick()
         key("Finish").performClick()
-        val summary = isHeading() and hasText("Workout done")
-        waitFor(summary)
-        // What the set brought may be shown over the summary, and is put away first.
-        val keepLifting = hasText("Keep lifting") and hasClickAction()
-        waitUntil {
-            if (count(keepLifting) > 0) compose.onNode(keepLifting).performClick() else if (count(summary) > 0) pressBack()
-            count(isHeading() and hasText("Today")) > 0
-        }
+        waitUntil { runBlocking { shownContainer().workouts.observeInProgress().first() } == null }
+        seeTheCatches() // what the set brought is shown over the summary
+        waitFor(isHeading() and hasText("Workout done"))
+        pressBack()
+        waitFor(isHeading() and hasText("Today"))
         waitFor(hasContentDescription("Start workout"))
     }
 
