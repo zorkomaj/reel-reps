@@ -18,6 +18,7 @@ import com.example.reel_reps.ui.pixel.noTapsWhileShut
 import com.example.reel_reps.ui.records.SIGN_BESIDE_BACK
 import com.example.reel_reps.ui.records.dateText
 import com.example.reel_reps.ui.shell.BackButton
+import com.example.reel_reps.ui.shell.HoldReveals
 import com.example.reel_reps.ui.shell.ScreenFrame
 import java.time.ZoneId
 
@@ -40,7 +41,13 @@ fun EditWorkoutScreen(vm: EditWorkoutViewModel, onBack: () -> Unit) {
         }
     }
     val workout = state?.workout ?: return
-    (dialogs.open as? Open.AboutSets)?.let { SetDialog(workout, it, dialogs, vm) }
+    val notSaved by vm.notSaved.collectAsStateWithLifecycle()
+    val open = dialogs.open as? Open.AboutSets
+    when {
+        open != null -> SetDialog(workout, open, dialogs, vm)
+        notSaved -> NotSavedDialog(vm::notSavedSeen)
+    }
+    if (open != null || notSaved) HoldReveals()
 }
 
 @Composable

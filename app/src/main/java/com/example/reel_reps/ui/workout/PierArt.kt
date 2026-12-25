@@ -24,6 +24,9 @@ sealed interface Tackle {
 
     /** In the water and quite still: the end of a rest. */
     data object Settled : Tackle
+
+    /** A fish pulls at the line: the end of a rest that brings one. */
+    data object Biting : Tackle
 }
 
 /**
@@ -57,8 +60,13 @@ object PierArt {
             clouds(seconds)
             waves(seconds)
             pier(seconds)
-            rod()
-            tackle(tackle, quarter(seconds))
+            val quarter = quarter(seconds)
+            if (tackle == Tackle.Biting) {
+                rod(BITE_TIP_X + (quarter and 1), BITE_TIP_Y, bow = -9)
+            } else {
+                rod(ROD_TIP_X, ROD_TIP_Y, bow = -2)
+            }
+            tackle(tackle, quarter)
         }.finish()
     }
 
@@ -68,9 +76,16 @@ object PierArt {
     private const val ROD_TIP_X = 113
     private const val ROD_TIP_Y = 22
 
+    /** Where a fish pulls the tip to. It shakes 1 pixel to the right of it. */
+    private const val BITE_TIP_X = 112
+    private const val BITE_TIP_Y = 30
+
     /** Where the float lies in the water. */
     private const val FLOAT_X = 84
     private const val FLOAT_Y = 62
+
+    /** Around the float during a bite. */
+    private val SPLASHES = listOf(-9 to -4, 9 to -5, -12 to 0, 12 to -1)
 
     private class Canvas(private val left: Int, private val painter: PixelPainter, right: Int) {
         private val from = -left
@@ -178,14 +193,14 @@ object PierArt {
             line.forEachIndexed { column, char -> GULL_COLORS[char]?.let { rect(it, x + column, y + row) } }
         }
 
-        fun rod() {
+        fun rod(tipX: Int, tipY: Int, bow: Int) {
             val handleX = 150
             val handleY = 49
             for (i in 0..40) {
                 val along = i / 40.0
-                val x = (handleX + (ROD_TIP_X - handleX) * along).toInt()
+                val x = (handleX + (tipX - handleX) * along).toInt()
                 // 3.14 is the mockup's own literal; the last pixel depends on it.
-                val y = handleY + (ROD_TIP_Y - handleY) * along + sin(along * 3.14) * -2
+                val y = handleY + (tipY - handleY) * along + sin(along * 3.14) * bow
                 rect(Pal.ink, x, (y + 1).toInt(), 2)
                 rect(if (along < .2) Pal.rust else Pal.amber, x, y.toInt(), if (along < .6) 2 else 1)
             }
@@ -218,7 +233,27 @@ object PierArt {
                     rect(Pal.aqua, FLOAT_X - 9, FLOAT_Y + 5, 19)
                     afloat(FLOAT_X, FLOAT_Y)
                 }
+                Tackle.Biting -> bite(quarter)
             }
+        }
+
+        private fun bite(quarter: Int) {
+            val odd = quarter and 1
+            val x = FLOAT_X
+            val y = FLOAT_Y + 3 + odd * 2
+            line(BITE_TIP_X + odd, BITE_TIP_Y, x.toDouble(), y.toDouble(), sag = 0)
+            val out = quarter % 3 * 3
+            rect(Pal.white, x - 6 - out, y + 3, 4 + out)
+            rect(Pal.white, x + 4, y + 3, 4 + out)
+            afloat(x, y)
+            // The speech box with its tail, and the exclamation mark in it.
+            rect(Pal.ink, x - 6, y - 31, 13, 16)
+            rect(Pal.white, x - 5, y - 30, 11, 14)
+            rect(Pal.ink, x - 2, y - 15, 5)
+            rect(Pal.white, x - 1, y - 16, 3, 2)
+            rect(Pal.red, x - 1, y - 28, 3, 6)
+            rect(Pal.red, x - 1, y - 20, 3, 2)
+            for ((dx, dy) in SPLASHES) rect(Pal.white, x + dx, y + dy - odd * 2, 2, 2)
         }
 
         private fun cast(x: Double, y: Double) {
@@ -227,11 +262,13 @@ object PierArt {
         }
 
         /** The line from the rod to the float at [x], [y], hanging through in the middle. */
-        private fun slack(x: Double, y: Double) {
+        private fun slack(x: Double, y: Double) = line(ROD_TIP_X, ROD_TIP_Y, x, y, sag = 5)
+
+        private fun line(tipX: Int, tipY: Int, x: Double, y: Double, sag: Int) {
             for (i in 0..30) {
                 val s = i / 30.0
-                val lineY = ROD_TIP_Y + (y - 9 - ROD_TIP_Y) * s + sin(s * 3.14) * 5
-                rect(Pal.white, (ROD_TIP_X + (x - ROD_TIP_X) * s).toInt(), lineY.toInt())
+                val lineY = tipY + (y - 9 - tipY) * s + sin(s * 3.14) * sag
+                rect(Pal.white, (tipX + (x - tipX) * s).toInt(), lineY.toInt())
             }
         }
 

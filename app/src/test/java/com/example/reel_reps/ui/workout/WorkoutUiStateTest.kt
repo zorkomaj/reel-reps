@@ -1,5 +1,9 @@
 package com.example.reel_reps.ui.workout
 
+import com.example.reel_reps.core.game.CastResult
+import com.example.reel_reps.core.game.CastSource
+import com.example.reel_reps.core.game.CastState
+import com.example.reel_reps.core.game.Water
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.LoggedSet
 import com.example.reel_reps.core.logging.Outcome
@@ -8,6 +12,7 @@ import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.data.db.ExerciseEntity
+import com.example.reel_reps.data.db.GameCastEntity
 import com.example.reel_reps.data.db.SetEntryEntity
 import com.example.reel_reps.data.db.WorkoutEntity
 import com.example.reel_reps.data.db.WorkoutExerciseEntity
@@ -153,6 +158,89 @@ class WorkoutUiStateTest {
         assertEquals(LastBest(sets = 1, best = kg(40.0, 5)), block.lastBest)
     }
 
+    /** An edit after the tick changes the numbers, not what the cast was made with. */
+    @Test
+    fun aCastKeepsTheOutcomeAndXpOfItsTick() {
+        val history = mapOf("bench" to listOf(normalSession(1, START - DAY_MS, 60.0, 5)))
+        val bench = exercise("bench", set(true, 40.0, 5), set(true, 40.0, 5))
+        val cast = cast(bench.sets[0].id, outcome = Outcome.BEAT, xp = 20)
+        val state = state(bench, history = history, casts = listOf(cast))
+        assertEquals(listOf(Outcome.BEAT to 20, Outcome.BELOW to 10), state.exercises.single().sets.map { it.outcome to it.xp })
+        assertEquals(30, state.xp)
+    }
+
+    @Test
+    fun whatCameOfACastShowsOnlyOnceItHasLanded() {
+        val bench = exercise("bench", set(true), set(true), set(true))
+        val (first, second, third) = bench.sets.map { it.id }
+        val state = state(
+            bench,
+            casts = listOf(
+                cast(first, CastState.LANDED, CastResult.NO_BITE),
+                cast(second, CastState.WAITING, CastResult.FISH),
+                cast(third, CastState.WAITING, CastResult.NO_BITE),
+            ),
+        )
+        assertEquals(listOf(CastResult.NO_BITE, null, null), state.exercises.single().sets.map { it.landed })
+        assertEquals(setOf(second), state.hookedSetIds)
+    }
+
+    @Test
+    fun aLandedOrWithdrawnFishIsNotOnTheLine() {
+        val bench = exercise("bench", set(true), set(false))
+        val casts = listOf(
+            cast(bench.sets[0].id, CastState.LANDED, CastResult.FISH),
+            cast(bench.sets[1].id, CastState.WITHDRAWN, CastResult.FISH),
+        )
+        assertEquals(emptySet<Long>(), state(bench, casts = casts).hookedSetIds)
+    }
+
+    /** Landed XP is earned for good; a cast that was taken back earns nothing. */
+    @Test
+    fun landedXpOutlivesItsSet() {
+        val bench = exercise("bench", set(false), set(false), set(true, type = SetType.WARMUP))
+        val state = state(
+            bench,
+            casts = listOf(
+                cast(bench.sets[0].id, CastState.LANDED, xp = 20),
+                cast(bench.sets[1].id, CastState.WITHDRAWN, xp = 35),
+                cast(bench.sets[2].id, CastState.LANDED, xp = 15),
+                cast(setId = null, CastState.LANDED, xp = 10),
+                cast(setId = null, CastState.WITHDRAWN, xp = 35),
+                cast(setId = null, CastState.LANDED, xp = 35).copy(workoutId = 98),
+            ),
+        )
+        assertEquals(45, state.xp)
+        assertEquals(listOf(0, 0, 0), state.exercises.single().sets.map { it.xp })
+        assertEquals(listOf(null, null, null), state.exercises.single().sets.map { it.outcome })
+    }
+
+    private fun cast(
+        setId: Long?,
+        state: CastState = CastState.WAITING,
+        result: CastResult = CastResult.NO_BITE,
+        outcome: Outcome = Outcome.MATCHED,
+        xp: Int = 15,
+    ) = GameCastEntity(
+        serial = nextId++,
+        source = CastSource.SET,
+        water = Water.COAST,
+        setId = setId,
+        workoutId = 99,
+        exerciseId = "bench",
+        epochDay = 1_000,
+        atMs = START + 1,
+        outcome = outcome,
+        xp = xp,
+        state = state,
+        result = result,
+        baited = false,
+        landedWater = null,
+        speciesId = null,
+        sizeRoll = null,
+        shiny = false,
+    )
+
     private fun finished(exercise: WorkoutExerciseWithSets, history: List<Session>) = finishedWorkoutUiState(
         WorkoutWithExercises(WorkoutEntity(id = 99, title = "Push", startedAtMs = START), listOf(exercise)),
         mapOf(exercise.exercise.id to history),
@@ -163,10 +251,12 @@ class WorkoutUiStateTest {
         vararg exercises: WorkoutExerciseWithSets,
         history: Map<String, List<Session>> = emptyMap(),
         asked: Long? = null,
+        casts: List<GameCastEntity> = emptyList(),
     ) = workoutUiState(
         WorkoutWithExercises(WorkoutEntity(id = 99, title = "Push", startedAtMs = START), exercises.toList()),
         history,
         asked,
+        casts,
     )
 
     private fun exercise(id: String, vararg sets: SetEntryEntity, kind: SetKind = SetKind.WEIGHT_REPS) =

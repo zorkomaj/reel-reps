@@ -1,5 +1,7 @@
 package com.example.reel_reps.ui.workout
 
+import com.example.reel_reps.core.game.CastResult
+import com.example.reel_reps.core.game.CastState
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.DatedSet
 import com.example.reel_reps.core.logging.Outcome
@@ -11,6 +13,7 @@ import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.core.logging.Xp
+import com.example.reel_reps.data.db.GameCastEntity
 import com.example.reel_reps.data.db.SetEntryEntity
 import com.example.reel_reps.data.db.WorkoutExerciseWithSets
 import com.example.reel_reps.data.db.WorkoutWithExercises
@@ -24,9 +27,11 @@ data class SetRow(
     val previous: SetPerf?,
     val perf: SetPerf,
     val done: Boolean,
-    /** Only for a done normal set. */
+    /** Only for a done normal set. As it was at the tick, if there is a cast that says so. */
     val outcome: Outcome?,
     val xp: Int,
+    /** What came of the set's cast. Null until it has landed: nothing may tell before. */
+    val landed: CastResult? = null,
 )
 
 /** The previous values of an exercise's normal sets, summed up. */
@@ -66,6 +71,8 @@ data class WorkoutUiState(
     val currentIndex: Int,
     /** The set whose tick, or edit once done, was refused because the values are incomplete. */
     val askValueSetId: Long? = null,
+    /** The sets that have a fish on the line, to be landed at the end of the rest. */
+    val hookedSetIds: Set<Long> = emptySet(),
 )
 
 /** What the owner was asked, and said yes to, before a set is removed. */
@@ -103,18 +110,24 @@ sealed interface FinishResult {
 /**
  * What the screen shows for [workout]. [history] holds the finished sessions of each of its
  * exercises. Everything is compared as of the start of the workout, so that the previous values
- * stay the same while it lasts.
+ * stay the same while it lasts. A set with one of the [casts] keeps the outcome and XP of its tick, and
+ * what has landed keeps its XP even when its set is un-ticked or gone.
  */
 fun workoutUiState(
     workout: WorkoutWithExercises,
     history: Map<String, List<Session>>,
     askValueSetId: Long?,
+    casts: List<GameCastEntity> = emptyList(),
 ): WorkoutUiState {
+    val ownCasts = casts.filter { it.workoutId == workout.workout.id }
+    val castBySet = ownCasts.associateBy { it.setId }
     val startedAtMs = workout.workout.startedAtMs
     val sets = workout.exercises.flatMap { exercise -> exercise.sets.map { it to it.perf(exercise.exercise.kind) } }
     val normal = sets.filter { (set, _) -> set.type == SetType.NORMAL }
     val done = normal.filter { (set, _) -> set.doneAtMs != null }
-    val blocks = workout.exercises.map { exerciseBlock(it, history[it.exercise.id].orEmpty(), startedAtMs) }
+    val blocks = workout.exercises.map { exerciseBlock(it, history[it.exercise.id].orEmpty(), startedAtMs, castBySet) }
+    val doneIds = done.map { (set, _) -> set.id }.toSet()
+    val landedWithoutSet = ownCasts.filter { it.state == CastState.LANDED && it.setId !in doneIds }
     val firstOpen = blocks.indexOfFirst { block -> block.sets.any { !it.done } }
     return WorkoutUiState(
         workoutId = workout.workout.id,
@@ -125,10 +138,12 @@ fun workoutUiState(
             .sumOf { (it.weightKg ?: 0.0) * (it.reps ?: 0) },
         doneSets = done.size,
         totalSets = normal.size,
-        xp = blocks.sumOf { block -> block.sets.sumOf { it.xp } },
+        xp = blocks.sumOf { block -> block.sets.sumOf { it.xp } } + landedWithoutSet.sumOf { it.xp },
         exercises = blocks,
         currentIndex = if (firstOpen >= 0) firstOpen else blocks.lastIndex.coerceAtLeast(0),
         askValueSetId = askValueSetId?.takeIf { asked -> sets.any { (set, _) -> set.id == asked } },
+        hookedSetIds = ownCasts.filter { it.state == CastState.WAITING && it.result == CastResult.FISH }
+            .mapNotNull { it.setId }.toSet(),
     )
 }
 
@@ -149,7 +164,12 @@ fun finishedWorkoutUiState(
     )
 }
 
-private fun exerciseBlock(item: WorkoutExerciseWithSets, history: List<Session>, startedAtMs: Long): ExerciseBlock {
+private fun exerciseBlock(
+    item: WorkoutExerciseWithSets,
+    history: List<Session>,
+    startedAtMs: Long,
+    casts: Map<Long?, GameCastEntity>,
+): ExerciseBlock {
     val kind = item.exercise.kind
     val records = Records.compute(history.flatMap { it.datedSets() })
     var number = 0
@@ -163,13 +183,16 @@ private fun exerciseBlock(item: WorkoutExerciseWithSets, history: List<Session>,
             number++
             val previous = Reference.referenceFor(number, history, startedAtMs)
             previous?.let(references::add)
-            val outcome = if (!done) null else Scoring.outcome(
+            val cast = if (done) casts[set.id] else null
+            val outcome = if (!done) null else cast?.outcome ?: Scoring.outcome(
                 current = Scoring.score(perf),
                 reference = previous?.let(Scoring::score),
                 allTimeBest = records.bestScore?.value,
                 sessionNumber = records.sessionCount + 1,
             )
-            SetRow(set.id, "$number", previous, perf, done, outcome, outcome?.let(Xp::forOutcome) ?: 0)
+            val xp = cast?.xp ?: outcome?.let(Xp::forOutcome) ?: 0
+            val landed = cast?.result?.takeIf { cast.state == CastState.LANDED }
+            SetRow(set.id, "$number", previous, perf, done, outcome, xp, landed)
         }
     }
     return ExerciseBlock(

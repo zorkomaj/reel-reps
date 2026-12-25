@@ -36,6 +36,7 @@ import com.example.reel_reps.ui.pixel.TapGate
 import com.example.reel_reps.ui.pixel.artColumn
 import com.example.reel_reps.ui.pixel.deafTime
 import com.example.reel_reps.ui.pixel.noDoubleTapsWhileShut
+import com.example.reel_reps.ui.shell.HoldReveals
 import com.example.reel_reps.ui.shell.ScreenFrame
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -132,7 +133,14 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
         }
     }
     val asking by vm.askAboutNotifications.collectAsStateWithLifecycle()
-    if (asking && open == null && !leaving) NotificationsDialog(vm::notificationsAnswered)
+    val notSaved by vm.notSaved.collectAsStateWithLifecycle()
+    val mayAsk = open == null && !leaving
+    when {
+        !mayAsk -> Unit
+        notSaved -> NotSavedDialog(vm::notSavedSeen)
+        asking -> NotificationsDialog(vm::notificationsAnswered)
+    }
+    if (open != null || (mayAsk && (notSaved || asking))) HoldReveals()
 }
 
 @Composable
@@ -187,6 +195,7 @@ private fun WorkoutList(
             PierScene(
                 restSec = current?.restSec ?: DEFAULT_REST_SEC,
                 rest = rest,
+                hooked = rest?.setId in workout.hookedSetIds,
                 clock = vm::nowMs,
                 onReelIn = vm::skipRest,
                 onOverSeen = vm::restSeen,

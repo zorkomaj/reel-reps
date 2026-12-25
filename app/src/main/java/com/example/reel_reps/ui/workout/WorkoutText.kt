@@ -1,5 +1,6 @@
 package com.example.reel_reps.ui.workout
 
+import com.example.reel_reps.core.game.CastResult
 import com.example.reel_reps.core.logging.NumberEntry
 import com.example.reel_reps.core.logging.Outcome
 import com.example.reel_reps.core.logging.SetKind
@@ -51,11 +52,12 @@ fun volumeText(kg: Double): String = DecimalFormat("#,##0.##", DecimalFormatSymb
 /** `3:00`. */
 fun restText(seconds: Int): String = "%d:%02d".format(Locale.ROOT, seconds / 60, seconds % 60)
 
-/** Over the clock of the pier scene. Without a [phase] nobody is resting. */
-fun restLabel(phase: RestPhase?): String = when (phase) {
+/** Over the clock of the pier scene. Without a [phase] nobody is resting. [hooked]: a fish is on the line. */
+fun restLabel(phase: RestPhase?, hooked: Boolean = false): String = when (phase) {
     null -> "Next rest"
     RestPhase.CASTING -> "Casting"
-    RestPhase.RESTING, RestPhase.SETTLING -> "Rest"
+    RestPhase.RESTING -> "Rest"
+    RestPhase.SETTLING -> if (hooked) "A bite!" else "Rest"
     RestPhase.OVER -> "Rest over"
 }
 
@@ -68,6 +70,14 @@ fun outcomeTexts(outcome: Outcome, water: String): List<String> = when (outcome)
     Outcome.BEAT -> listOf("Beat your best · cast into the $water", "Beat your best · the $water")
     Outcome.MATCHED -> listOf("Matched your best · cast into the $water", "Matched your best · the $water")
     Outcome.BELOW -> listOf("Logged · cast into the $water", "Logged · the $water")
+}
+
+/** The message under a done set: what it was, until its cast has [landed] without a fish. */
+fun stripTexts(outcome: Outcome, landed: CastResult?, water: String): List<String> = when (landed) {
+    null, CastResult.FISH -> outcomeTexts(outcome, water)
+    CastResult.NO_BITE -> listOf("Nothing bit")
+    CastResult.FISHED_OUT -> listOf("The water is fished out")
+    CastResult.NOT_CAST -> listOf("Logged")
 }
 
 /** Says so when logged sets go with the exercise. */

@@ -71,12 +71,13 @@ private const val OVER_SHOWN_MS = 4_000L
  * The sea across the window, with a clock over it: UI spec 3.2, and 3.3 during a [rest]. Its first 20
  * units lie under the awning. [restSec] is how long the next rest will be. [onOverSeen] is called
  * once the end of a rest has been on the screen for a while, [onClockSetBack] when the time is before
- * the beginning of the rest.
+ * the beginning of the rest. With [hooked] the rest ends in a bite.
  */
 @Composable
 fun PierScene(
     restSec: Int,
     rest: RestState?,
+    hooked: Boolean,
     clock: () -> Long,
     onReelIn: () -> Unit,
     onOverSeen: (RestState) -> Unit,
@@ -85,12 +86,7 @@ fun PierScene(
     val metrics = LocalPixelMetrics.current
     val moment by sceneMoment(rest, clock, onClockSetBack)
     val phase = rest?.phase(moment.nowMs)
-    val tackle = when (phase) {
-        null -> Tackle.Hanging
-        RestPhase.CASTING -> Tackle.Flying(rest.castProgress(moment.nowMs))
-        RestPhase.RESTING -> Tackle.Bobbing
-        RestPhase.SETTLING, RestPhase.OVER -> Tackle.Settled
-    }
+    val tackle = tackleDuring(rest, moment.nowMs, hooked)
     // Not kept for the life of the process like the kit's sprites: the next one comes at once.
     val image = remember(metrics, moment.artSeconds, tackle) {
         PierArt.scene(moment.artSeconds, tackle, metrics.artColumnsLeft, metrics.artColumnsRight).toImageBitmap()
@@ -105,7 +101,7 @@ fun PierScene(
     ) {
         Box(Modifier.artColumn()) {
             Clock(
-                label = restLabel(phase),
+                label = restLabel(phase, hooked),
                 text = restText(rest?.remainingSec(moment.nowMs) ?: restSec),
                 modifier = Modifier.padding(start = 16.dp, top = 32.dp),
             )
@@ -120,6 +116,15 @@ fun PierScene(
             }
         }
     }
+}
+
+/** What the line shows at [nowMs]. Only the last moment of the [rest] tells whether a fish is [hooked]. */
+internal fun tackleDuring(rest: RestState?, nowMs: Long, hooked: Boolean): Tackle = when (rest?.phase(nowMs)) {
+    null -> Tackle.Hanging
+    RestPhase.CASTING -> Tackle.Flying(rest.castProgress(nowMs))
+    RestPhase.RESTING -> Tackle.Bobbing
+    RestPhase.SETTLING -> if (hooked) Tackle.Biting else Tackle.Settled
+    RestPhase.OVER -> Tackle.Settled
 }
 
 /** What one redraw goes by: the seconds of the moving art, and the phone's time for the rest. */
@@ -183,7 +188,8 @@ private fun widestLabel(style: TextStyle): Dp {
     val measurer = rememberTextMeasurer()
     val artPx = LocalPixelMetrics.current.artPx
     val widest = remember(measurer, style) {
-        (RestPhase.entries + null).maxOf { measurer.measure(restLabel(it), style, maxLines = 1).size.width }
+        val labels = (RestPhase.entries + null).map { restLabel(it) } + restLabel(RestPhase.SETTLING, hooked = true)
+        labels.maxOf { measurer.measure(it, style, maxLines = 1).size.width }
     }
     return with(LocalDensity.current) { ((widest + artPx - 1) / artPx * artPx).toDp() }
 }

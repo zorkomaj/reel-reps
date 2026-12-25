@@ -1,5 +1,6 @@
 package com.example.reel_reps.ui.workout
 
+import com.example.reel_reps.core.game.CastResult
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.Outcome
 import com.example.reel_reps.core.logging.SetKind
@@ -18,7 +19,26 @@ class WorkoutTextTest {
     @Test
     fun labelsOfTheRestClock() {
         assertEquals("Next rest", restLabel(null))
-        assertEquals(listOf("Casting", "Rest", "Rest", "Rest over"), RestPhase.entries.map(::restLabel))
+        assertEquals(listOf("Casting", "Rest", "Rest", "Rest over"), RestPhase.entries.map { restLabel(it) })
+    }
+
+    @Test
+    fun onlyTheEndOfTheRestSaysThatAFishBites() {
+        assertEquals("Next rest", restLabel(null, hooked = true))
+        assertEquals(
+            listOf("Casting", "Rest", "A bite!", "Rest over"),
+            RestPhase.entries.map { restLabel(it, hooked = true) },
+        )
+    }
+
+    @Test
+    fun aStripKeepsItsMessageUntilItsCastLandsWithoutAFish() {
+        fun text(landed: CastResult?) = stripTexts(Outcome.BEAT, landed, "Coast").first()
+        assertEquals("Beat your best · cast into the Coast", text(null))
+        assertEquals("Beat your best · cast into the Coast", text(CastResult.FISH))
+        assertEquals("Nothing bit", text(CastResult.NO_BITE))
+        assertEquals("The water is fished out", text(CastResult.FISHED_OUT))
+        assertEquals("Logged", text(CastResult.NOT_CAST))
     }
 
     @Test

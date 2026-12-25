@@ -1,5 +1,6 @@
 package com.example.reel_reps.ui.workout
 
+import android.util.Log
 import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.data.WorkoutRepository
@@ -7,17 +8,29 @@ import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.SetEntryEntity
 import com.example.reel_reps.data.db.WorkoutExerciseWithSets
 import com.example.reel_reps.data.db.WorkoutWithExercises
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** What the cards of a workout offer for its sets, whether it is in progress or finished. */
 interface SetChanges {
+    /** Whether a change could not be saved, until [notSavedSeen]. */
+    val notSaved: StateFlow<Boolean>
+
+    fun notSavedSeen()
+
     /**
-     * Replaces all three values. A done set stays done and keeps what it needs: an edit that would take
+     * Makes [change] to the values that the set has when its turn comes, so that two quick edits of
+     * different fields both stay. A done set stays done and keeps what it needs: an edit that would take
      * that away is refused, and [WorkoutUiState.askValueSetId] then names the set.
      */
-    fun edit(setId: Long, weightKg: Double?, reps: Int?, durationSec: Int?)
+    fun edit(setId: Long, change: (SetPerf) -> SetPerf)
+
+    /** Replaces all three values. */
+    fun edit(setId: Long, weightKg: Double?, reps: Int?, durationSec: Int?) =
+        edit(setId) { it.copy(weightKg = weightKg, reps = reps, durationSec = durationSec) }
 
     fun toggleWarmup(setId: Long)
 
@@ -45,6 +58,15 @@ internal class SetWrites(
     /** See [WorkoutUiState.askValueSetId]. */
     val askValueSetId: StateFlow<Long?> = _askValueSetId.asStateFlow()
 
+    private val _notSaved = MutableStateFlow(false)
+
+    /** See [SetChanges.notSaved]. */
+    val notSaved: StateFlow<Boolean> = _notSaved.asStateFlow()
+
+    fun notSavedSeen() {
+        _notSaved.value = false
+    }
+
     fun askFor(setId: Long) {
         _askValueSetId.value = setId
     }
@@ -53,18 +75,22 @@ internal class SetWrites(
         _askValueSetId.compareAndSet(setId, null)
     }
 
-    fun edit(setId: Long, weightKg: Double?, reps: Int?, durationSec: Int?) = toSet(setId) { set, exercise ->
-        val kind = exercise.exercise.kind
-        if (set.doneAtMs != null && !set.perf(kind).mayBecome(SetPerf(kind, weightKg, reps, durationSec))) {
+    fun edit(setId: Long, change: (SetPerf) -> SetPerf) = toSet(setId) { set, exercise ->
+        val stored = set.perf(exercise.exercise.kind)
+        val edited = change(stored)
+        if (set.doneAtMs != null && !stored.mayBecome(edited)) {
             askFor(setId)
         } else {
-            workouts.updateSet(setId, weightKg, reps, durationSec)
+            workouts.updateSet(setId, edited.weightKg, edited.reps, edited.durationSec)
             stopAsking(setId)
         }
     }
 
-    fun toggleWarmup(setId: Long) = toSet(setId) { set, _ ->
-        workouts.setType(setId, if (set.type == SetType.WARMUP) SetType.NORMAL else SetType.WARMUP)
+    /** [afterChange] is run in the same turn, with the set as it is then. */
+    fun toggleWarmup(setId: Long, afterChange: suspend (SetEntryEntity) -> Unit = {}) = toSet(setId) { set, _ ->
+        val type = if (set.type == SetType.WARMUP) SetType.NORMAL else SetType.WARMUP
+        workouts.setType(setId, type)
+        afterChange(set.copy(type = type))
     }
 
     /**
@@ -106,7 +132,16 @@ internal class SetWrites(
         }
     }
 
-    fun toWorkout(block: suspend (WorkoutWithExercises) -> Unit) = writes.add { current()?.let { block(it) } }
+    /** A [block] that fails makes [notSaved] true. */
+    fun toWorkout(block: suspend (WorkoutWithExercises) -> Unit) = writes.add {
+        try {
+            current()?.let { block(it) }
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            Log.e(TAG, "Could not save a change", e)
+            _notSaved.value = true
+        }
+    }
 
     fun toExercise(workoutExerciseId: Long, block: suspend (WorkoutWithExercises) -> Unit) =
         toWorkout { workout -> if (workout.exercises.any { it.entry.id == workoutExerciseId }) block(workout) }

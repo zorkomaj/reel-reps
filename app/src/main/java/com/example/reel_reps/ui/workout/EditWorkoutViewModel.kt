@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.reel_reps.AppContainer
+import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.WorkoutStatus
@@ -47,8 +48,11 @@ class EditWorkoutViewModel(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_AFTER_MS), null)
 
-    override fun edit(setId: Long, weightKg: Double?, reps: Int?, durationSec: Int?) =
-        sets.edit(setId, weightKg, reps, durationSec)
+    override val notSaved: StateFlow<Boolean> = sets.notSaved
+
+    override fun notSavedSeen() = sets.notSavedSeen()
+
+    override fun edit(setId: Long, change: (SetPerf) -> SetPerf) = sets.edit(setId, change)
 
     override fun toggleWarmup(setId: Long) = sets.toggleWarmup(setId)
 

@@ -197,10 +197,24 @@ class SpriteArtTest {
             Triple(4.3, Tackle.Bobbing, "5e801f36"),
             Triple(4.6, Tackle.Bobbing, "205a1a8e"),
             Triple(4.3, Tackle.Settled, "23f19507"),
+            Triple(1.3, Tackle.Biting, "c9f199fb"),
         )
         for ((seconds, tackle, hash) in expected) {
             assertEquals("$tackle at $seconds", hash, hash(PierArt.scene(seconds, tackle)))
         }
+    }
+
+    /** The other of the two positions, 2 pixels higher and with the rod's tip 1 further to the left. */
+    @Test
+    fun aBiteJumps() {
+        val low = PierArt.scene(1.3, Tackle.Biting)
+        val high = PierArt.scene(1.0, Tackle.Biting)
+        assertPixel(Pal.white, low, 84, 38)
+        assertPixel(Pal.red, low, 84, 39)
+        assertPixel(Pal.white, high, 84, 36)
+        assertPixel(Pal.red, high, 84, 37)
+        assertPixel(Pal.white, low, 113, 30)
+        assertPixel(Pal.white, high, 112, 30)
     }
 
     @Test

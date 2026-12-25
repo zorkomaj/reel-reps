@@ -159,8 +159,7 @@ private fun SetKeypad(workout: WorkoutUiState, cell: Open.Number, changes: SetCh
         mode = mode,
         initial = initial.orEmpty(),
         onDone = {
-            val edited = perf.with(cell.field, it)
-            changes.edit(set.id, edited.weightKg, edited.reps, edited.durationSec)
+            changes.edit(set.id) { stored -> stored.with(cell.field, it) }
             onClose()
         },
         onDismiss = onClose,

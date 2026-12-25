@@ -6,6 +6,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.reel_reps.core.game.CastResult
+import com.example.reel_reps.core.game.CastSource
+import com.example.reel_reps.core.game.CastState
+import com.example.reel_reps.core.game.Water
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.Outcome
 import com.example.reel_reps.core.logging.SetKind
@@ -18,6 +22,7 @@ import com.example.reel_reps.data.RoutineRepository
 import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.AppDatabase
+import com.example.reel_reps.data.db.GameCastEntity
 import com.example.reel_reps.data.db.WorkoutStatus
 import com.example.reel_reps.data.inMemoryDatabase
 import com.example.reel_reps.data.logExercise
@@ -39,7 +44,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
@@ -68,6 +75,7 @@ class WorkoutViewModelTest {
     private lateinit var restTimer: RestTimer
     private val alarms = FakeRestAlarms()
     private val notifier = FakeRestNotifier()
+    private val casts = FakeCasts()
     private val stores = mutableListOf<ViewModelStore>()
     private val viewModelJobs = mutableListOf<Job>()
 
@@ -681,6 +689,201 @@ class WorkoutViewModelTest {
         assertEquals(Removal.Removed, viewModel.removeSet(-1))
     }
 
+    /** Every write to this table fails from here, as with a full disk. */
+    private fun failWrites(event: String, table: String = "set_entry") = db.openHelper.writableDatabase.execSQL(
+        "CREATE TRIGGER no_${event.lowercase()} BEFORE $event ON $table BEGIN SELECT RAISE(ABORT, 'no'); END",
+    )
+
+    @Test
+    fun aChangeThatCannotBeSavedSaysSo() = runTest {
+        val (viewModel, sets) = readyToTick()
+        val entryId = viewModel.awaitWorkout().exercises.single().workoutExerciseId
+        assertFalse(viewModel.notSaved.value)
+        failWrites("UPDATE")
+        failWrites("INSERT")
+        val changes = mapOf<String, () -> Unit>(
+            "tick" to { viewModel.tick(sets[0]) },
+            "edit" to { viewModel.edit(sets[0]) { it.copy(reps = 11) } },
+            "kind" to { viewModel.toggleWarmup(sets[0]) },
+            "added set" to { viewModel.addSet(entryId) },
+        )
+        for ((name, change) in changes) {
+            change()
+            settle()
+            assertTrue(name, viewModel.notSaved.value)
+            viewModel.notSavedSeen()
+            assertFalse(name, viewModel.notSaved.value)
+        }
+        assertNoRest(viewModel)
+        assertEquals(emptyList<String>(), casts.calls)
+    }
+
+    @Test
+    fun twoQuickEditsOfOneSetBothStay() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce(
+            { viewModel.edit(sets[0]) { it.copy(weightKg = 50.0) } },
+            { viewModel.edit(sets[0]) { it.copy(reps = 8) } },
+        )
+        assertEquals(50.0 to 8, storedSet(sets[0])?.let { it.weightKg to it.reps })
+    }
+
+    /**
+     * Writes down what the game is asked for, with the number of done sets, the state of the rest and that
+     * of the workout at that moment.
+     */
+    private inner class FakeCasts : WorkoutCasts {
+        val calls = mutableListOf<String>()
+        val rolled = MutableStateFlow(emptyList<GameCastEntity>())
+
+        @Volatile
+        var fails = false
+
+        private suspend fun called(name: String) {
+            val done = workouts.observeInProgress().first()?.exercises?.flatMap { it.sets }?.count { it.doneAtMs != null }
+            calls += "$name, done $done, rest ${restTimer.state.value != null}"
+            if (fails) error("only the game")
+        }
+
+        override suspend fun onTicked(setId: Long, restWasOver: Boolean) = called("ticked $restWasOver")
+        override suspend fun reconcile() = called("reconcile")
+        override suspend fun landWaiting(fullRest: Boolean) = called("land $fullRest")
+        override suspend fun rollMissing() = called("roll missing")
+        override fun of(workoutId: Long): Flow<List<GameCastEntity>> =
+            if (fails) flow { error("only the game") } else rolled
+    }
+
+    private fun takeCalls() = casts.calls.toList().also { casts.calls.clear() }
+
+    @Test
+    fun aTickCastsOnceItIsCommitted() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.tick(sets[0]) })
+        assertEquals(listOf("ticked false, done 1, rest true"), takeCalls())
+        now = NOW + 89_999
+        allAtOnce({ viewModel.tick(sets[1]) })
+        assertEquals("the rest was cut short", listOf("ticked false, done 2, rest true"), takeCalls())
+        now = NOW + 89_999 + 90_000
+        allAtOnce({ viewModel.tick(sets[2]) })
+        assertEquals("the rest was over", listOf("ticked true, done 3, rest true"), takeCalls())
+    }
+
+    @Test
+    fun aRefusedTickCastsNothing() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.edit(sets[0], null, null, null) }, { viewModel.tick(sets[0]) }, { viewModel.tick(999) })
+        assertEquals(emptyList<String>(), takeCalls())
+    }
+
+    @Test
+    fun withoutARestTheCastLandsWithTheTick() = runTest {
+        val (viewModel, sets) = readyToTick(restSec = 0)
+        allAtOnce({ viewModel.tick(sets[0]) })
+        assertEquals(listOf("ticked false, done 1, rest false", "land false, done 1, rest false"), takeCalls())
+    }
+
+    @Test
+    fun aWarmupIsNoCastButItsRestEndsTheOneBefore() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.toggleWarmup(sets[1]) }, { viewModel.tick(sets[0]) })
+        takeCalls()
+        allAtOnce({ viewModel.tick(sets[1]) })
+        assertEquals(listOf("land false, done 2, rest true"), takeCalls())
+        allAtOnce({ viewModel.toggleWarmup(sets[1]) })
+        assertEquals(listOf("reconcile, done 2, rest true", "roll missing, done 2, rest true"), takeCalls())
+        allAtOnce({ viewModel.toggleWarmup(sets[1]) })
+        assertEquals(listOf("reconcile, done 2, rest true"), takeCalls())
+    }
+
+    /** The end of the rest lands what is waiting, so the cast has to be taken back before it. */
+    @Test
+    fun aCastIsTakenBackBeforeItsRestEnds() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) })
+        takeCalls()
+        allAtOnce({ viewModel.untick(sets[0]) })
+        assertEquals(listOf("reconcile, done 0, rest true"), takeCalls())
+        assertNoRest(viewModel)
+
+        allAtOnce({ viewModel.tick(sets[0]) })
+        takeCalls()
+        assertEquals(Removal.AskAboutLoggedSet, viewModel.removeSet(sets[0]))
+        assertEquals("only asked", emptyList<String>(), takeCalls())
+        assertEquals(Removal.Removed, viewModel.removeSet(sets[0], Confirmed.LoggedSet))
+        assertEquals(listOf("reconcile, done 0, rest true"), takeCalls())
+        assertNoRest(viewModel)
+    }
+
+    @Test
+    fun aFinishLandsWhatIsWaitingFirst() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) })
+        takeCalls()
+        assertTrue(viewModel.finish() is FinishResult.Finished)
+        assertEquals(listOf("roll missing, done 1, rest true", "land false, done 1, rest true"), takeCalls())
+        viewModel.finish()
+        assertEquals("no workout, no casts", emptyList<String>(), takeCalls())
+    }
+
+    @Test
+    fun aGameThatFailsLosesNothingOfTheWorkout() = runTest {
+        casts.fails = true
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.tick(sets[1]) })
+        assertEquals(sets[1], viewModel.rest.value?.setId)
+        assertEquals(2, viewModel.await { it.doneSets == 2 }.doneSets)
+        allAtOnce({ viewModel.untick(sets[1]) })
+        assertNoRest(viewModel)
+        allAtOnce({ viewModel.toggleWarmup(sets[1]) })
+        assertEquals(SetType.WARMUP, storedSet(sets[1])?.type)
+        assertEquals(Removal.Removed, viewModel.removeSet(sets[1]))
+        assertFalse(viewModel.notSaved.value)
+        assertEquals(1, (viewModel.finish() as FinishResult.Finished).doneSets)
+    }
+
+    /** The set is logged, so nothing may say that it is not. */
+    @Test
+    fun aRestThatCannotBeStoredDoesNotFailTheTick() = runTest {
+        val (viewModel, sets) = readyToTick()
+        failWrites("INSERT", table = "meta")
+        allAtOnce({ viewModel.tick(sets[0]) })
+        assertEquals(NOW, storedSet(sets[0])?.doneAtMs)
+        assertFalse(viewModel.notSaved.value)
+        assertEquals(listOf("ticked false, done 1, rest false", "land false, done 1, rest false"), takeCalls())
+    }
+
+    @Test
+    fun theStoredCastReachesTheState() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) })
+        val waiting = GameCastEntity(
+            serial = 1,
+            source = CastSource.SET,
+            water = Water.COAST,
+            setId = sets[0],
+            workoutId = viewModel.awaitWorkout().workoutId,
+            exerciseId = null,
+            epochDay = 0,
+            atMs = NOW,
+            outcome = Outcome.RECORD,
+            xp = 35,
+            state = CastState.WAITING,
+            result = CastResult.FISH,
+            baited = false,
+            landedWater = Water.COAST,
+            speciesId = "a",
+            sizeRoll = .5,
+            shiny = false,
+        )
+        casts.rolled.value = listOf(waiting)
+        val hooked = viewModel.await { it.hookedSetIds == setOf(sets[0]) }
+        assertEquals(Triple(Outcome.RECORD, 35, null), hooked.rows()[0].let { Triple(it.outcome, it.xp, it.landed) })
+        casts.rolled.value = listOf(waiting.copy(state = CastState.LANDED))
+        val landed = viewModel.await { it.hookedSetIds.isEmpty() }
+        assertEquals(CastResult.FISH, landed.rows()[0].landed)
+        assertEquals(35, landed.xp)
+    }
+
     private suspend fun settle() = writes.addAndAwait {}
 
     /** A view model on one exercise whose three sets have their values. */
@@ -930,7 +1133,7 @@ class WorkoutViewModelTest {
     private fun viewModel(store: ViewModelStore = ViewModelStore()): WorkoutViewModel {
         stores += store
         val factory = viewModelFactory {
-            initializer { WorkoutViewModel(workouts, exercises, writes, restTimer) { now } }
+            initializer { WorkoutViewModel(workouts, exercises, writes, restTimer, casts) { now } }
         }
         return ViewModelProvider(store, factory)[WorkoutViewModel::class.java]
             .also { viewModelJobs += it.viewModelScope.coroutineContext.job }

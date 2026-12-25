@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.example.reel_reps.core.game.CastResult
 import com.example.reel_reps.core.logging.NumberEntry
 import com.example.reel_reps.core.logging.Outcome
 import com.example.reel_reps.core.logging.SetKind
@@ -185,7 +186,7 @@ private fun SetTableRow(
             }
             TickButton(set, record, onTick)
         }
-        if (set.outcome != null) OutcomeStrip(set.outcome, set.xp, water)
+        if (set.outcome != null) OutcomeStrip(set.outcome, set.xp, set.landed, water)
         Line(if (set.done) Pal.ink else Pal.peach)
     }
 }
@@ -261,7 +262,7 @@ private fun TickButton(set: SetRow, record: Boolean, onTick: (() -> Unit)?) {
 
 /** The message under a done set. */
 @Composable
-private fun OutcomeStrip(outcome: Outcome, xp: Int, water: String) {
+private fun OutcomeStrip(outcome: Outcome, xp: Int, landed: CastResult?, water: String) {
     val record = outcome == Outcome.RECORD
     Box(Modifier.fillMaxWidth().background(if (record) Pal.wine else Pal.pine)) {
         Row(
@@ -271,7 +272,7 @@ private fun OutcomeStrip(outcome: Outcome, xp: Int, water: String) {
         ) {
             val style = PixelType.s.copy(color = Pal.white)
             PixelSprite(PixelIcons.icon(if (record) Icon.cupS else Icon.fishS), scale = 1)
-            FittingText(outcomeTexts(outcome, water).map { it to style }, Modifier.weight(1f))
+            FittingText(stripTexts(outcome, landed, water).map { it to style }, Modifier.weight(1f))
             PixelText("+$xp XP", style, maxLines = 1)
         }
     }

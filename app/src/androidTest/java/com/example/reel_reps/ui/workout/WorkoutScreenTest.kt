@@ -556,7 +556,14 @@ class WorkoutScreenTest {
         tickOf("1").assertIsOn()
         compose.onNodeWithText("Finish").performClick()
         key("Finish").performClick()
-        waitFor(isHeading() and hasText("Today"))
+        val summary = isHeading() and hasText("Workout done")
+        waitFor(summary)
+        // What the set brought may be shown over the summary, and is put away first.
+        val keepLifting = hasText("Keep lifting") and hasClickAction()
+        waitUntil {
+            if (count(keepLifting) > 0) compose.onNode(keepLifting).performClick() else if (count(summary) > 0) pressBack()
+            count(isHeading() and hasText("Today")) > 0
+        }
         waitFor(hasContentDescription("Start workout"))
     }
 
