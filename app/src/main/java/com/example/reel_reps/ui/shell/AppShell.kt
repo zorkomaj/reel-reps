@@ -30,6 +30,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.reel_reps.AppContainer
+import com.example.reel_reps.ui.backroom.RestoringPlate
 import com.example.reel_reps.ui.closed.ClosedKioskScreen
 import com.example.reel_reps.ui.pixel.AwningStripe
 import com.example.reel_reps.ui.pixel.BottomBar
@@ -103,6 +104,7 @@ fun AppShell(
             WorkoutAwareBottomBar(container, current, navigator::open)
         }
     }
+    RestoringPlate(container.backupJobs.state)
 
     var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {

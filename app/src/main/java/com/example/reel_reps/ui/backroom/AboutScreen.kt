@@ -44,7 +44,7 @@ fun AboutScreen(stripe: AwningStripe, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Plate(title: String, subtitle: String? = null, content: @Composable () -> Unit) =
+internal fun Plate(title: String, subtitle: String? = null, content: @Composable () -> Unit) =
     PixelPanel(Modifier.artColumn().padding(horizontal = 16.dp)) {
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 12.dp)) {
             PixelText(title, PixelType.m, Modifier.semantics { heading() })
@@ -54,4 +54,4 @@ private fun Plate(title: String, subtitle: String? = null, content: @Composable 
     }
 
 @Composable
-private fun Paragraph(text: String) = PixelText(text, PixelType.s, Modifier.padding(top = 6.dp))
+internal fun Paragraph(text: String) = PixelText(text, PixelType.s, Modifier.padding(top = 6.dp))

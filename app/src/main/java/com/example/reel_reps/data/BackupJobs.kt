@@ -1,0 +1,143 @@
+package com.example.reel_reps.data
+
+import android.net.Uri
+import android.util.Log
+import com.example.reel_reps.core.backup.BackupFormatException
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** What the Backup page is doing, or how the last thing it did ended. */
+sealed interface BackupState {
+    data object Idle : BackupState
+
+    data object Saving : BackupState
+    data class Saved(val name: String?, val summary: BackupSummary) : BackupState
+    data class NotSaved(val fileLeft: Boolean) : BackupState
+
+    data object Reading : BackupState
+
+    /** A usable file. With [asking], the owner is being asked whether it may replace everything. */
+    data class Read(val document: Uri, val summary: BackupSummary, val asking: Boolean = false) : BackupState
+
+    /** The file cannot be used, and nothing has changed. */
+    data class Refused(val reason: String) : BackupState
+
+    data object Restoring : BackupState
+    data class Restored(val result: RestoreResult) : BackupState
+}
+
+internal val BackupState.isBusy: Boolean
+    get() = this == BackupState.Saving || this == BackupState.Reading || this == BackupState.Restoring
+
+/**
+ * Saves and restores backups, one thing at a time: a request while another is under way does nothing.
+ * The work belongs to [scope], not to a page, so leaving the page neither stops nor repeats it.
+ *
+ * [prepare] runs before a file is judged, because a file may name exercises of the bundled library.
+ * [onRestored] runs after every successful restore, before the app takes input again.
+ */
+class BackupJobs(
+    private val backups: BackupManager,
+    private val documents: Documents,
+    private val scope: CoroutineScope,
+    private val prepare: suspend () -> Unit,
+    private val onRestored: suspend () -> Unit,
+) {
+    private val _state = MutableStateFlow<BackupState>(BackupState.Idle)
+    val state: StateFlow<BackupState> = _state.asStateFlow()
+
+    /** Into a [document] that the picker has just created. */
+    fun save(document: Uri) = start(BackupState.Saving) {
+        val stored = documents.store(document) { out ->
+            val content = ByteArrayOutputStream().also { backups.export(it) }.toByteArray()
+            out.write(content)
+            // What the file really holds, and proof that it can be restored.
+            backups.inspect(content.inputStream())
+        }
+        when (stored) {
+            is Stored.Done -> BackupState.Saved(stored.name, stored.value)
+            is Stored.Failed -> BackupState.NotSaved(stored.fileLeft)
+        }
+    }
+
+    fun read(document: Uri) = start(BackupState.Reading) {
+        attempt("Could not prepare the library") { prepare() }
+        refusingBadFiles { BackupState.Read(document, backups.inspect(contentOf(document))) }
+    }
+
+    /** Asks whether the file that was read may replace everything. */
+    fun ask() = _state.update { if (it is BackupState.Read) it.copy(asking = true) else it }
+
+    /** The answer is no. The file can still be restored. */
+    fun keep() = _state.update { if (it is BackupState.Read) it.copy(asking = false) else it }
+
+    /** The answer is yes. Does nothing if the question was not asked. */
+    fun restore() {
+        val read = _state.value as? BackupState.Read ?: return
+        if (!read.asking || !_state.compareAndSet(read, BackupState.Restoring)) return
+        launch {
+            refusingBadFiles {
+                val result = backups.restore(contentOf(read.document))
+                attempt("Could not tidy up after a restore") { onRestored() }
+                BackupState.Restored(result)
+            }
+        }
+    }
+
+    /** The page is gone: how the last thing ended has been seen. What is still under way goes on. */
+    fun leave() = _state.update { if (it.isBusy) it else BackupState.Idle }
+
+    private fun start(busy: BackupState, work: suspend () -> BackupState) {
+        val before = _state.value
+        if (!before.isBusy && _state.compareAndSet(before, busy)) launch(work)
+    }
+
+    private fun launch(work: suspend () -> BackupState) {
+        scope.launch(Dispatchers.IO) { _state.value = work() }
+    }
+
+    /** All of it, so that nothing is held open while the database is busy. */
+    private fun contentOf(document: Uri): InputStream {
+        val bytes = documents.openToRead(document).use { it.readNBytes(MAX_BYTES + 1) }
+        if (bytes.size > MAX_BYTES) throw BackupFormatException("This file is not a backup: it is far too big.")
+        return bytes.inputStream()
+    }
+
+    private suspend fun refusingBadFiles(use: suspend () -> BackupState): BackupState = try {
+        use()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: BackupFormatException) {
+        BackupState.Refused(e.message.orEmpty())
+    } catch (e: Exception) {
+        Log.e(TAG, "Could not use a backup", e)
+        val unreadable = e is IOException || e is SecurityException
+        BackupState.Refused(if (unreadable) "This file could not be read." else "The app could not take this backup.")
+    }
+
+    private suspend fun attempt(failure: String, work: suspend () -> Unit) {
+        try {
+            work()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, failure, e)
+        }
+    }
+
+    private companion object {
+        const val TAG = "ReelReps"
+
+        /** Years of workouts take a few million bytes. Anything can be picked, a film as well. */
+        const val MAX_BYTES = 32 * 1024 * 1024
+    }
+}

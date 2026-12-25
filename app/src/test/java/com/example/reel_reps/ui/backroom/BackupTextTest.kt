@@ -1,0 +1,61 @@
+package com.example.reel_reps.ui.backroom
+
+import com.example.reel_reps.data.BackupSummary
+import com.example.reel_reps.data.RestoreResult
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BackupTextTest {
+    /** 27 Sep 1972, 07:05 in UTC. */
+    private val savedAt = 1_000 * 86_400_000L + (7 * 60 + 5) * 60_000L
+    private val summary = BackupSummary(savedAt, 2, 1, 12, 250, 0, hasWorkoutInProgress = false)
+
+    @Test
+    fun fileNamesHoldTheDateAndNothingElse() {
+        val before = Locale.getDefault()
+        try {
+            // A language with digits of its own.
+            Locale.setDefault(Locale.forLanguageTag("ar-EG-u-nu-arab"))
+            val day = LocalDate.of(2026, 1, 5)
+            assertEquals("reel-reps-backup-2026-01-05.json", backupFileName(day))
+            assertEquals("27 Sep 1972, 07:05", momentText(savedAt, ZoneOffset.UTC))
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
+    @Test
+    fun theSavedTextHoldsOnlyCharactersTheFontsHave() {
+        assertEquals("Saved as my file.json in the folder you picked.", savedText("my file.json"))
+        assertEquals("Saved as ??.json in the folder you picked.", savedText("\u6587\u4EF6.json"))
+        assertEquals("Saved in the folder you picked.", savedText(null))
+    }
+
+    @Test
+    fun contentsNameEveryCount() {
+        val counts = listOf("Workouts" to "12", "Sets" to "250", "Routines" to "1", "Own exercises" to "2", "Measurements" to "0")
+        assertEquals(listOf("Saved on" to "27 Sep 1972, 07:05") + counts, contents(summary, ZoneOffset.UTC))
+        assertEquals(
+            "Workout in progress" to "Yes",
+            contents(summary.copy(hasWorkoutInProgress = true), ZoneOffset.UTC).last(),
+        )
+        assertEquals(counts, contents(RestoreResult(2, 1, 12, 250, 0)))
+    }
+
+    @Test
+    fun theQuestionNamesWhatIsLost() {
+        val question = replaceQuestion(summary, workoutInProgress = null, ZoneOffset.UTC)
+        for (part in listOf("Everything in the app is replaced", "27 Sep 1972, 07:05", "12 workouts", "cannot be undone")) {
+            assertTrue(question, part in question)
+        }
+        assertFalse(question, "in progress" in question)
+        val during = replaceQuestion(summary.copy(workouts = 1), workoutInProgress = "Push day", ZoneOffset.UTC)
+        assertTrue(during, "The workout in progress, Push day, is lost too." in during)
+        assertTrue(during, "1 workout," in during || "1 workout." in during)
+    }
+}

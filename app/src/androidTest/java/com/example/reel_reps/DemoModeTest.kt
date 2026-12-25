@@ -352,6 +352,7 @@ class DemoModeTest {
     fun everyPageHasADemo() {
         val expected = listOf(
             "backroom" to "Back room",
+            "backup" to "Backup",
             "picker" to "Exercises",
             "routines" to "Routines",
             "routine-editor" to "Edit routine",
@@ -363,6 +364,14 @@ class DemoModeTest {
                 assertEquals("selected for $demo", true, "Today" in selectedDestinations())
                 assertWorksOn(DemoMode.DATABASE_NAME, scenario.activity())
             }
+        }
+    }
+
+    @Test
+    fun theRestoreQuestionHasADemo() {
+        launch("backup-restore").use { scenario ->
+            compose.waitUntil(20_000) { "Replace everything?" in texts(isHeading()) }
+            assertWorksOn(DemoMode.DATABASE_NAME, scenario.activity())
         }
     }
 

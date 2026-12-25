@@ -39,12 +39,14 @@ abstract class PageTest {
     protected lateinit var container: AppContainer
         private set
 
+    protected open fun newContainer(database: String) = testContainer(database)
+
     /** Around the other rule, so that the file goes only after the screens that read it. */
     @get:Rule(order = 0)
     val database = object : ExternalResource() {
         override fun before() {
             targetContext().deleteDatabase(TEST_DB)
-            container = testContainer(TEST_DB)
+            container = newContainer(TEST_DB)
         }
 
         override fun after() {

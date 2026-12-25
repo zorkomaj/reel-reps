@@ -12,7 +12,7 @@ import com.example.reel_reps.ui.shell.BackRoomPage
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-private val LATER = listOf("Body measurements", "Import from Hevy", "Export for Hevy", "Backup")
+private val LATER = listOf("Body measurements", "Import from Hevy", "Export for Hevy")
 
 class BackRoomTest : PageTest() {
     private fun showBackRoom() {
@@ -23,7 +23,7 @@ class BackRoomTest : PageTest() {
     @Test
     fun listsEverythingInOrder() {
         showBackRoom()
-        val expected = listOf("Routines", "Exercises") + LATER + "About"
+        val expected = listOf("Routines", "Exercises") + LATER + listOf("Backup", "About")
         val entries = expected.map { button(it).fetchSemanticsNode() }
         assertEquals(entries, entries.sortedBy { it.boundsInRoot.top })
         for (text in expected) assertAtLeast48dp(button(text))
@@ -47,7 +47,13 @@ class BackRoomTest : PageTest() {
     @Test
     fun opensItsPagesAndBackGoesOneLevelUp() {
         showBackRoom()
-        for ((entry, title) in listOf("Routines" to "Routines", "Exercises" to "Exercises", "About" to "About")) {
+        val pages = listOf(
+            "Routines" to "Routines",
+            "Exercises" to "Exercises",
+            "Backup" to "Backup",
+            "About" to "About",
+        )
+        for ((entry, title) in pages) {
             for (leave in listOf(::goBack, ::pressBack)) {
                 tap(entry)
                 waitForSign(title)

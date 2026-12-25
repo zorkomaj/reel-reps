@@ -7,6 +7,7 @@ import com.example.reel_reps.ui.records.ExerciseRecordsRoute
 import com.example.reel_reps.ui.records.RecordsRoute
 import com.example.reel_reps.ui.records.WorkoutDetailRoute
 import com.example.reel_reps.ui.shell.BackRoomPage
+import com.example.reel_reps.ui.shell.BackupPage
 import com.example.reel_reps.ui.shell.ExercisesPage
 import com.example.reel_reps.ui.shell.RoutinePage
 import com.example.reel_reps.ui.shell.RoutinesPage
@@ -52,12 +53,18 @@ object DemoMode {
                         "workout-kinds" -> DemoWorkouts.otherKinds(it)
                         "records" -> DemoRecords.sample(it)
                         "exercise-records", "history", "workout-detail" -> DemoRecords.sampleAndMixedDay(it)
+                        "backup" -> DemoRecords.sample(it)
+                        "backup-restore" -> {
+                            DemoWorkouts.pushDay(it)
+                            DemoFiles.askToRestore(it, appContext)
+                        }
                         "backroom", "picker", "routines", "routine-editor" -> DemoRoutines.threeDays(it)
                     }
                 }
             },
             openPage = when (value) {
                 "backroom" -> ({ BackRoomPage })
+                "backup", "backup-restore" -> ({ BackupPage })
                 "picker" -> ({ ExercisesPage })
                 "routines" -> ({ RoutinesPage })
                 "routine-editor" -> ({ RoutinePage(DemoRoutines.FIRST_ID) })

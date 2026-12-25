@@ -3,12 +3,15 @@ package com.example.reel_reps
 import android.content.Context
 import androidx.room.Room
 import com.example.reel_reps.core.library.LibraryJson
+import com.example.reel_reps.data.BackupJobs
 import com.example.reel_reps.data.BackupManager
+import com.example.reel_reps.data.Documents
 import com.example.reel_reps.data.ExerciseRepository
 import com.example.reel_reps.data.HevyImporter
 import com.example.reel_reps.data.LibrarySeeder
 import com.example.reel_reps.data.MeasurementRepository
 import com.example.reel_reps.data.RoutineRepository
+import com.example.reel_reps.data.SystemDocuments
 import com.example.reel_reps.data.WorkoutExporter
 import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.WriteQueue
@@ -28,6 +31,7 @@ class AppContainer(
     databaseName: String = DATABASE_NAME,
     restAlarms: RestAlarms = AndroidRestAlarms(context.applicationContext),
     restNotifier: RestNotifier = AndroidRestNotifier(context.applicationContext),
+    documents: Documents = SystemDocuments(context.applicationContext.contentResolver),
 ) {
     private val appContext = context.applicationContext
 
@@ -60,6 +64,15 @@ class AppContainer(
     val hevyImporter by lazy { HevyImporter(database, workoutWrites) { hevyAliases } }
     val backupManager by lazy { BackupManager(database, workoutWrites, System::currentTimeMillis) }
     val workoutExporter by lazy { WorkoutExporter(workouts) { hevyAliases } }
+
+    val backupJobs by lazy {
+        BackupJobs(backupManager, documents, applicationScope, prepare = librarySeeder::seed, onRestored = ::onRestored)
+    }
+
+    /** Everything in the database has just been replaced, and the app still takes no input. */
+    private suspend fun onRestored() {
+        // TODO: cancel the running rest timer here. It is built on another branch.
+    }
 
     companion object {
         /** The owner's own data. */
