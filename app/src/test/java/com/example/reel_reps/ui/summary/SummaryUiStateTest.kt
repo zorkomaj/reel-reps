@@ -99,7 +99,7 @@ class SummaryUiStateTest {
         )
         assertFalse(brought.hasCasts)
         assertEquals(emptyList<BestRow>(), brought.records)
-        assertEquals("No casts in this workout", brought.catchNote)
+        assertNull(brought.catchNote)
     }
 
     /** What it is belongs to its reveal. */
@@ -126,7 +126,7 @@ class SummaryUiStateTest {
         fun note(vararg casts: GameCastEntity) = catchNote(casts.toList(), shown = 0, unseen = 0)
         val miss = cast(1)
         val fishedOut = cast(2, result = CastResult.FISHED_OUT)
-        assertEquals("No casts in this workout", note())
+        assertNull(note())
         assertEquals("1 cast, and nothing bit this time", note(miss, fishedOut))
         assertEquals("2 casts, and nothing bit this time", note(miss, miss, cast(3, result = CastResult.NOT_CAST)))
         assertEquals("The water is fished out for today", note(fishedOut))

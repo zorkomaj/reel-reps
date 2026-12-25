@@ -56,7 +56,7 @@ data class WeeksRow(val water: Water, val weeks: Int)
 
 /** What the game made of the workout. */
 data class Brought(
-    /** Whether any set of the workout was a cast. */
+    /** Whether any set of the workout was a cast. Without one, the rest has nothing to say. */
     val hasCasts: Boolean,
     val records: List<BestRow>,
     val beaten: List<BestRow>,
@@ -127,7 +127,7 @@ internal fun catchNote(casts: List<GameCastEntity>, shown: Int, unseen: Int): St
         unseen > 0 && shown > 0 -> "$unseen more still on the line"
         unseen > 0 || casts.any { it.state == CastState.WAITING } -> "Something is still on the line"
         shown > 0 -> null
-        casts.isEmpty() -> "No casts in this workout"
+        casts.isEmpty() -> null
         casts.any { it.result == CastResult.FISH } -> "The journal does not know this animal"
         noBites == 1 -> "1 cast, and nothing bit this time"
         noBites > 1 -> "$noBites casts, and nothing bit this time"

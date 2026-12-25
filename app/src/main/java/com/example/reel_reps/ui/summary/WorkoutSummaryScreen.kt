@@ -73,7 +73,8 @@ fun WorkoutSummaryScreen(
             is SummaryUiState.Finished -> {
                 item(key = "figures") { WorkoutPlate(shown.figures, content = { Lifted(shown.lifted) }) }
                 val brought = shown.brought ?: return@LazyColumn
-                if (brought.hasCasts) item(key = "bests") { BestsPlate(brought) }
+                if (!brought.hasCasts) return@LazyColumn
+                item(key = "bests") { BestsPlate(brought) }
                 item(key = "caught") { CaughtPlate(brought, onOpenFish) }
                 if (brought.weeks.isNotEmpty()) item(key = "weeks") { WeeksPlate(brought.weeks) }
             }
