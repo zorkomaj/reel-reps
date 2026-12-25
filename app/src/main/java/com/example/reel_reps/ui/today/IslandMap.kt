@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -13,17 +14,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.example.reel_reps.core.library.MuscleGroup
-import com.example.reel_reps.core.library.waterName
+import com.example.reel_reps.core.game.Water
+import com.example.reel_reps.data.game.WaterOverview
 import com.example.reel_reps.ui.pixel.LocalPixelMetrics
 import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.pixel.PixelText
@@ -34,6 +37,7 @@ import com.example.reel_reps.ui.pixel.drawPixels
 import com.example.reel_reps.ui.pixel.notchedOutline
 import com.example.reel_reps.ui.pixel.plate
 import com.example.reel_reps.ui.pixel.toImageBitmap
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -49,22 +53,25 @@ private const val STRIP_HEIGHT = 4
 /** Where the label furthest to the right ends in the mockup. */
 private const val RIGHTMOST = 372
 
-/** One label of UI spec 3.1. [left] and [top] are its place on the plate. */
-private class Water(val name: String, val group: String, val left: Int, val top: Int, val color: Color)
+/** The label of one water, UI spec 3.1. [left] and [top] are its place on the plate. */
+private class Place(val water: Water, val left: Int, val top: Int, val color: Color)
 
-private val WATERS = listOf(
-    Water(MuscleGroup.ARMS.waterName, "Arms", 10, 62, Pal.leaf),
-    Water(MuscleGroup.BACK.waterName, "Back", 150, 104, Pal.aqua),
-    Water(MuscleGroup.LEGS.waterName, "Legs", 256, 178, Pal.amber),
-    Water(MuscleGroup.CORE.waterName, "Core", 8, 198, Pal.green),
-    Water(MuscleGroup.CHEST.waterName, "Chest", 112, 262, Pal.yellow),
-    Water("Open sea", "Walking", 90, 336, Pal.mist),
-    Water(MuscleGroup.SHOULDERS.waterName, "Shoulders", 266, 254, Pal.pink),
+private val PLACES = listOf(
+    Place(Water.STREAM, 10, 62, Pal.leaf),
+    Place(Water.LAKE, 150, 104, Pal.aqua),
+    Place(Water.RIVER, 256, 178, Pal.amber),
+    Place(Water.MANGROVE, 8, 198, Pal.green),
+    Place(Water.COAST, 112, 262, Pal.yellow),
+    Place(Water.OPEN_SEA, 90, 336, Pal.mist),
+    Place(Water.REEF, 266, 254, Pal.pink),
 )
 
-/** The island with the names of its waters. There are no skill levels yet, so their blocks are empty. */
+/**
+ * The island with the names of its waters, their skill levels and how far each is to the next. A water
+ * that is not in [waters], as before the database has answered, has neither.
+ */
 @Composable
-internal fun IslandMap(modifier: Modifier = Modifier) {
+internal fun IslandMap(waters: List<WaterOverview>, modifier: Modifier = Modifier) {
     val artPx = LocalPixelMetrics.current.artPx
     val island by islandImage()
     Box(
@@ -83,8 +90,8 @@ internal fun IslandMap(modifier: Modifier = Modifier) {
                 }
             },
     ) {
-        for (water in WATERS) WaterLabel(water)
-        UnchartedLabel(left = 264, top = 28)
+        for (place in PLACES) WaterLabel(place, waters.find { it.water == place.water })
+        HiddenLabel(left = 264, top = 28, isOpen = waters.any { it.water == Water.HIDDEN && it.open })
     }
 }
 
@@ -98,20 +105,39 @@ private fun islandImage(): State<ImageBitmap?> {
 }
 
 @Composable
-private fun WaterLabel(water: Water) = MapLabel(water.left, water.top, width = 106, water.color, hasStrip = true) {
+private fun WaterLabel(place: Place, overview: WaterOverview?) = MapLabel(
+    place.left,
+    place.top,
+    width = 106,
+    color = place.color,
+    mark = overview?.skill?.toString().orEmpty(),
+    markColor = Pal.ink,
+    progress = overview?.progress ?: 0f,
+    spoken = waterSpoken(place.water, overview),
+) {
     val line = PixelType.style(TypeToken.S, lineHeight = 16)
-    PixelText(water.name, line, maxLines = 1)
-    PixelText(water.group, line.copy(color = Pal.brown), maxLines = 1)
+    PixelText(place.water.title, line, maxLines = 1)
+    PixelText(place.water.feeder, line.copy(color = Pal.brown), maxLines = 1)
 }
 
+/** It has no skill of its own, so there is a question mark on its block, also when it has its name. */
 @Composable
-private fun UnchartedLabel(left: Int, top: Int) = MapLabel(left, top, width = 72, Pal.ink, hasStrip = false, mark = "?") {
-    PixelText("???", PixelType.style(TypeToken.S, lineHeight = 32), maxLines = 1)
+private fun HiddenLabel(left: Int, top: Int, isOpen: Boolean) = MapLabel(
+    left,
+    top,
+    width = 72,
+    color = Pal.ink,
+    mark = "?",
+    markColor = Pal.yellow,
+    progress = null,
+    spoken = hiddenSpoken(isOpen),
+) {
+    PixelText(hiddenName(isOpen), PixelType.style(TypeToken.S, lineHeight = 32), maxLines = 1)
 }
 
 /**
  * UI spec 2.13. [mark] goes on the coloured block, the texts of [names] beside it, one below the
- * other. Where the type comes out larger than in the mockup, a label too narrow for its own name
+ * other. The strip at the bottom is filled up to [progress], 0 to 1; null leaves it out. Where the type comes out larger than in the mockup, a label too narrow for its own name
  * grows to it, and moves left if it would come nearer to the plate's right edge than any does there.
  */
 @Composable
@@ -120,8 +146,10 @@ private fun MapLabel(
     top: Int,
     width: Int,
     color: Color,
-    hasStrip: Boolean,
-    mark: String = "",
+    mark: String,
+    markColor: Color,
+    progress: Float?,
+    spoken: String,
     names: @Composable () -> Unit,
 ) {
     val artPx = LocalPixelMetrics.current.artPx
@@ -137,10 +165,21 @@ private fun MapLabel(
             )
             Box(Modifier.background(color), contentAlignment = Alignment.TopCenter) {
                 if (mark.isNotEmpty()) {
-                    PixelText(mark, PixelType.style(TypeToken.L, lineHeight = 38).copy(color = Pal.yellow), maxLines = 1)
+                    // Two digits are exactly as wide as the block, and rounding must not cut one off.
+                    PixelText(
+                        mark,
+                        PixelType.style(TypeToken.L, lineHeight = 38).copy(color = markColor),
+                        Modifier.wrapContentWidth(unbounded = true),
+                        maxLines = 1,
+                    )
                 }
             }
-            Spacer(if (hasStrip) Modifier.background(Pal.sand) else Modifier)
+            Spacer(
+                if (progress == null) Modifier else Modifier.drawBehind {
+                    drawRect(Pal.sand)
+                    drawRect(color, size = Size((size.width * progress.coerceIn(0f, 1f)).roundToInt().toFloat(), size.height))
+                },
+            )
             names()
         },
         modifier = Modifier
@@ -150,7 +189,7 @@ private fun MapLabel(
                     label.place(minOf(left.dp.roundToPx(), RIGHTMOST.dp.roundToPx() - label.width), top.dp.roundToPx())
                 }
             }
-            .semantics(mergeDescendants = true) {},
+            .semantics(mergeDescendants = true) { contentDescription = spoken },
     ) { measurables, _ ->
         val lines = measurables.drop(3).map { it.measure(Constraints()) }
         val block = BLOCK_WIDTH.dp.roundToPx()

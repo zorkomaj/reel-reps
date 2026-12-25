@@ -10,6 +10,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.reel_reps.AppContainer
 import com.example.reel_reps.data.RoutineRepository
 import com.example.reel_reps.data.WorkoutRepository
+import com.example.reel_reps.data.game.GameOverview
+import com.example.reel_reps.data.game.GameReads
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.stateIn
 class TodayViewModel(
     routines: RoutineRepository,
     workouts: WorkoutRepository,
+    gameReads: GameReads,
     private val saved: SavedStateHandle,
 ) : ViewModel() {
     /** Null until the database has answered. */
@@ -31,6 +34,13 @@ class TodayViewModel(
     ) { all, chosen, workoutTitle ->
         todayUiState(all, choiceOf(chosen), workoutTitle)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * Null until the database has answered. Apart from [state], so that starting a workout never waits
+     * for the game. Followed only while Today is shown.
+     */
+    val game: StateFlow<GameOverview?> =
+        gameReads.overview.stateIn(viewModelScope, SharingStarted.WhileSubscribed(GAME_KEPT_MS), null)
 
     /** Null chooses the empty workout. */
     fun select(routineId: Long?) {
@@ -49,13 +59,16 @@ class TodayViewModel(
 
     companion object {
         private const val CHOICE = "choice"
+        private const val GAME_KEPT_MS = 5_000L
 
         // The database numbers its rows from 1.
         private const val NOT_CHOSEN = -1L
         private const val EMPTY = 0L
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
-            initializer { TodayViewModel(container.routines, container.workouts, createSavedStateHandle()) }
+            initializer {
+                TodayViewModel(container.routines, container.workouts, container.gameReads, createSavedStateHandle())
+            }
         }
     }
 }

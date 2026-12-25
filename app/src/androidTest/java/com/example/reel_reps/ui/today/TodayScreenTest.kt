@@ -30,9 +30,14 @@ import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import com.example.reel_reps.AppContainer
+import com.example.reel_reps.core.game.Water
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.data.db.WorkoutWithExercises
+import com.example.reel_reps.data.game.CreelFish
+import com.example.reel_reps.data.game.GameOverview
+import com.example.reel_reps.data.game.GameReads
+import com.example.reel_reps.data.game.WaterOverview
 import com.example.reel_reps.data.targetContext
 import com.example.reel_reps.data.testContainer
 import com.example.reel_reps.ui.pixel.LocalPixelMetrics
@@ -47,6 +52,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -104,17 +110,34 @@ class TodayScreenTest {
         onOpenWorkout: () -> Unit = {},
         onOpenBackRoom: () -> Unit = {},
         clock: () -> ZonedDateTime = ZonedDateTime::now,
+        onOpenSteps: () -> Unit = {},
+        game: GameOverview = overview(),
         probe: @Composable () -> Unit = {},
     ) {
-        val vm = TodayViewModel(container.routines, container.workouts, SavedStateHandle())
+        val reads = object : GameReads by container.gameReads {
+            override val overview = flowOf(game)
+        }
+        val vm = TodayViewModel(container.routines, container.workouts, reads, SavedStateHandle())
         compose.setContent {
             PixelGridProvider {
                 probe()
-                TodayScreen(vm, onStart, onOpenWorkout, onOpenBackRoom, clock)
+                TodayScreen(vm, onStart, onOpenWorkout, onOpenBackRoom, clock, onOpenSteps)
             }
         }
         waitFor(isSlot)
     }
+
+    /** Of a new player, unless told otherwise. */
+    private fun overview(
+        waters: List<WaterOverview> = Water.entries.map { water(it) },
+        bait: Int = 0,
+        creel: List<CreelFish> = emptyList(),
+        stepsToday: Int? = null,
+        stepsToNextBait: Int = 2_000,
+    ) = GameOverview(waters, 0, 600, bait, creel, dailyCatches = 12, stepsToday, stepsToNextBait)
+
+    private fun water(water: Water, skill: Int = 1, open: Boolean = water != Water.HIDDEN) =
+        WaterOverview(water, skill, progress = 0f, weeksKeptUp = 0, caught = 0, total = 80, open = open)
 
     private fun assertSign(title: String) = compose.onNode(isHeading() and hasText(title)).assertIsDisplayed()
 
@@ -261,25 +284,48 @@ class TodayScreenTest {
         compose.waitForIdle()
     }
 
-    /** The date and the count of a routine's own exercises are all that has a digit, spoken text included. */
     @Test
-    fun noGameNumbersAreInventedInThisStage() {
+    fun aNewPlayerSeesTheGameAtItsStart() {
         addRoutines("Push")
         showScreen(clock = { ZonedDateTime.of(2026, 12, 24, 12, 0, 0, 0, ZoneOffset.UTC) })
+        waitForStart("Bait × 0")
         waitForStart("Start Push day")
         val nodes = compose.onAllNodes(SemanticsMatcher("any") { true }).fetchSemanticsNodes().map { it.config }
         val texts = nodes.flatMap { it.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
-        val spoken = nodes.flatMap { it.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
-        assertEquals(listOf("Thu 24 Dec"), texts.filter { text -> text.any(Char::isDigit) })
-        assertEquals(listOf("Push, 1 exercise"), spoken.filter { text -> text.any(Char::isDigit) })
-        for (label in listOf("Steps today", "Caught today", "Your waters", "Stream", "Reef", "Open sea")) {
-            assertTrue("$label is missing", label in texts)
-        }
-        assertEquals("the two panels", 2, texts.count { it == SOON })
-        compose.onNodeWithText("skill levels soon").assertExists()
-        // The blocks for the skill levels are empty: a water is its name and its muscle group.
-        compose.onNodeWithText("Stream").assertTextEquals("Stream", "Arms")
-        compose.onNodeWithText("Mangrove").assertTextEquals("Mangrove", "Core")
+        val numbers = texts.filter { text -> text.any(Char::isDigit) }
+        assertEquals((listOf("Thu 24 Dec", "Bait × 0", "0 / 12") + List(7) { "1" }).sorted(), numbers.sorted())
+        assertEquals("a leftover", 0, texts.count { "soon" in it })
+        compose.onNodeWithText("number = skill level").assertExists()
+        compose.onNodeWithText("Steps today").assertTextEquals("Steps today", "–", "Tap to set up")
+        compose.onNodeWithText("Caught today").assertTextEquals("Caught today", "0 / 12")
+        compose.onNodeWithText("Stream").assertTextEquals("1", "Stream", "Arms")
+        compose.onNodeWithText("???").assertTextEquals("?", "???").assert(hasContentDescription("Uncharted water"))
+    }
+
+    @Test
+    fun theNumbersOfTheGameAreShown() {
+        val fish = runBlocking { container.rosterAssets.roster() }.of(Water.COAST).take(2)
+        val waters = Water.entries.map { water(it, skill = it.ordinal + 9, open = true) }
+        val creel = listOf(CreelFish(fish[0], shiny = false), CreelFish(fish[1], shiny = true))
+        showScreen(game = overview(waters, bait = 1, creel, stepsToday = 1_930, stepsToNextBait = 70))
+        waitForStart("Bait × 1")
+        compose.onNodeWithText("Steps today").assertTextEquals("Steps today", "1,930", "70 to next bait")
+        compose.onNodeWithText("Caught today").assertTextEquals("Caught today", "2 / 12")
+            .assert(hasContentDescription("Caught today, 2 of 12: ${fish[0].name}, shiny ${fish[1].name}"))
+        compose.onNodeWithText("River").assertTextEquals("9", "River", "Legs")
+        compose.onNodeWithText("Mangrove").assertTextEquals("14", "Mangrove", "Core")
+            .assert(hasContentDescription("Mangrove, Core, skill level 14"))
+        compose.onNodeWithText("Blue Hollow").assertExists()
+        compose.onAllNodes(hasText("???")).assertCountEquals(0)
+    }
+
+    @Test
+    fun theStepsPanelOpensTheSteps() {
+        var opened = 0
+        showScreen(onOpenSteps = { opened++ })
+        waitForStart("Tap to set up")
+        compose.onNodeWithText("Steps today").performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
     }
 
     @Test
