@@ -18,6 +18,8 @@ import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.core.roster.Species
 import com.example.reel_reps.data.db.FishCatchEntity
 import com.example.reel_reps.data.db.GameCastEntity
+import com.example.reel_reps.data.game.GameReads
+import com.example.reel_reps.data.game.RevealedFish
 import com.example.reel_reps.data.setsOf
 import com.example.reel_reps.ui.PageTest
 import com.example.reel_reps.ui.kg
@@ -28,7 +30,10 @@ import com.example.reel_reps.ui.pixel.PixelGridProvider
 import com.example.reel_reps.ui.pixel.PixelOverlayHost
 import com.example.reel_reps.ui.shell.WorkoutSummaryPage
 import com.example.reel_reps.ui.warmup
+import java.io.IOException
 import java.time.LocalDate
+import java.util.Collections
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -189,17 +194,43 @@ class WorkoutSummaryScreenTest : PageTest() {
         assertShown(row(EXERCISE, "1 × 10 @ 45 kg"))
     }
 
+    /** The roster, a row or anything else of the game: the logger does not depend on it. */
+    @Test
+    fun aGameThatCannotBeReadIsLeftOut() {
+        val id = workout(kg(45.0, 10))
+        catch(id, setIds(id).single(), coast.first())
+        val warnings = Collections.synchronizedList(mutableListOf<String>())
+        val broken = object : GameReads by container.gameReads {
+            override fun catchesOf(workoutId: Long) = flow<List<RevealedFish>> { throw IOException("unreadable") }
+        }
+        val vm = WorkoutSummaryViewModel(container.workouts, broken, id) { message, _ -> warnings += message }
+        showOnly(vm)
+        waitUntil { warnings.isNotEmpty() }
+        compose.waitForIdle()
+        assertShown(hasText("48m"))
+        assertShown(hasText("450 kg"))
+        assertShown(row(EXERCISE, "1 × 10 @ 45 kg"))
+        assertNoGamePlates()
+        assertEquals(listOf("Could not read the game for the summary"), warnings.toList())
+    }
+
     /** The view model is the test's own, to know when the game has answered: only then could its plates be there. */
     private fun assertPlain(workoutId: Long) {
         val vm = WorkoutSummaryViewModel(container.workouts, container.gameReads, workoutId)
-        compose.setContent {
-            PixelGridProvider {
-                PixelOverlayHost { WorkoutSummaryScreen(vm, AwningStripe.Today, onOpenFish = {}, onBack = {}) }
-            }
-        }
+        showOnly(vm)
         waitUntil { (vm.state.value as? SummaryUiState.Finished)?.brought != null }
         compose.waitForIdle()
         assertShown(hasText("48m"))
+        assertNoGamePlates()
+    }
+
+    private fun showOnly(vm: WorkoutSummaryViewModel) = compose.setContent {
+        PixelGridProvider {
+            PixelOverlayHost { WorkoutSummaryScreen(vm, AwningStripe.Today, onOpenFish = {}, onBack = {}) }
+        }
+    }
+
+    private fun assertNoGamePlates() {
         for (title in listOf("Your bests", "Caught", "Weeks kept up")) assertEquals(title, 0, count(plate(title)))
     }
 

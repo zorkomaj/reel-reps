@@ -12,13 +12,17 @@ import com.example.reel_reps.data.db.WorkoutSummary
 import com.example.reel_reps.data.game.GameOverview
 import com.example.reel_reps.data.game.GameReads
 import com.example.reel_reps.data.game.RevealedFish
+import com.example.reel_reps.ui.reveal.logWarning
+import com.example.reel_reps.ui.reveal.orNull
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -37,6 +41,7 @@ class WorkoutSummaryViewModel(
     private val workouts: WorkoutRepository,
     private val game: GameReads,
     private val workoutId: Long,
+    private val warn: (String, Throwable?) -> Unit = ::logWarning,
 ) : ViewModel() {
     private class GameAnswer(val weekCasts: List<GameCastEntity>, val catches: List<RevealedFish>, val overview: GameOverview)
 
@@ -47,17 +52,20 @@ class WorkoutSummaryViewModel(
             if (summary == null || workout == null) return@combine SummaryUiState.Gone
             val zone = ZoneId.systemDefault()
             val brought = answer?.let {
-                brought(workout, it.weekCasts, it.catches, it.overview.waters, LocalDate.now(zone).toEpochDay())
+                orNull("work out what the workout brought", warn) {
+                    brought(workout, it.weekCasts, it.catches, it.overview.waters, LocalDate.now(zone).toEpochDay())
+                }
             }
             finishedUiState(summary, workout, brought, zone)
         }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_AFTER_MS), null)
 
-    /** Null at first, so that the figures do not wait for the game. */
+    /** Null at first, so that the figures do not wait for the game, and for good if it cannot be read. */
     private fun gameAnswers(): Flow<GameAnswer?> =
         combine<_, _, _, GameAnswer?>(weekCasts(), game.catchesOf(workoutId), game.overview, ::GameAnswer)
             .onStart { emit(null) }
+            .untilItFails("the game for the summary", warn)
 
     /** The casts of this workout and of those in the week before or after it. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -71,6 +79,12 @@ class WorkoutSummaryViewModel(
             initializer { WorkoutSummaryViewModel(container.workouts, container.gameReads, workoutId) }
         }
     }
+}
+
+/** Ends when [what] cannot be read, which is logged once. What was read before stays. */
+internal fun <T> Flow<T>.untilItFails(what: String, warn: (String, Throwable?) -> Unit): Flow<T> = catch { cause ->
+    if (cause !is Exception || cause is CancellationException) throw cause
+    warn("Could not read $what", cause)
 }
 
 /** Never empty: [workoutId] is always among them. */
