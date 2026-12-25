@@ -41,7 +41,7 @@ All data in these pictures is invented.
 - **Records.** For each exercise: the best figure (estimated one-rep max, most reps, longest hold or least assistance, depending on the kind of set), its trend over time, and the best results by set, by session and at each weight.
 - **History.** Every finished workout can be opened, edited or deleted.
 - **Body measurements.** Bodyweight, body fat and tape measurements, each with a date.
-- **Import and export.** Imports workouts and measurements from Hevy's CSV exports, with a preview of the workouts before anything is stored. Exports workouts as a CSV file meant for Hevy's importer.
+- **Import and export.** Imports workouts and measurements from Hevy's CSV exports, with a preview of the workouts before anything is stored. Exports workouts as a CSV file that Hevy's importer accepts.
 - **Backup and restore.** One file holds your workouts, routines, own exercises, exercise settings, measurements, steps, casts, catches and aquarium. Restoring replaces what is in the app.
 
 ### The game
@@ -134,7 +134,7 @@ The logger and the game are both built. This is a private project for one phone,
 - The automated tests use made-up step counts, not a real step counter.
 - Some phone makers stop background apps aggressively. That can delay or block the notice that a rest is over, and no test here covers it.
 - After the phone restarts during a rest, the notice comes back only once the app is opened again.
-- It is not proven that Hevy accepts the exported file. The export screen says so too.
+- The Hevy exchange was tried by hand with real files in both directions: the app imports Hevy's CSV exports, and Hevy's importer accepts the app's export.
 - The app is in English, and gym weights are in kilograms only.
 
 ## Credits
