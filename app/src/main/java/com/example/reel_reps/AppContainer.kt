@@ -19,6 +19,7 @@ import com.example.reel_reps.data.WorkoutExporter
 import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.AppDatabase
+import com.example.reel_reps.data.db.CorruptFiles
 import com.example.reel_reps.rest.AndroidRestAlarms
 import com.example.reel_reps.rest.AndroidRestNotifier
 import com.example.reel_reps.rest.RestAlarms
@@ -38,8 +39,12 @@ open class AppContainer(
 ) {
     private val appContext = context.applicationContext
 
+    val corruptFiles = CorruptFiles { appContext.getDatabasePath(databaseName) }
+
     val database: AppDatabase =
-        Room.databaseBuilder(appContext, AppDatabase::class.java, databaseName).build()
+        Room.databaseBuilder(appContext, AppDatabase::class.java, databaseName)
+            .openHelperFactory(corruptFiles.openHelperFactory)
+            .build()
 
     /** Work that lives as long as the process, off the main thread: writes outlive their screen. */
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

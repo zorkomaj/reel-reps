@@ -36,6 +36,7 @@ import com.example.reel_reps.ui.pixel.AwningStripe
 import com.example.reel_reps.ui.pixel.BottomBar
 import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.pixel.Pal
+import com.example.reel_reps.ui.pixel.PixelMenu
 import com.example.reel_reps.ui.pixel.WorkoutStatus
 import com.example.reel_reps.ui.records.RecordsRoute
 import com.example.reel_reps.ui.records.isInRecords
@@ -105,6 +106,7 @@ fun AppShell(
         }
     }
     RestoringPlate(container.backupJobs.state)
+    SetAsideNotice(container)
 
     var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -126,6 +128,21 @@ fun AppShell(
             }
         }
     }
+}
+
+/** Says once that the database was corrupt and is no longer in use. */
+@Composable
+private fun SetAsideNotice(container: AppContainer) {
+    val shown by container.corruptFiles.tellOwner.collectAsStateWithLifecycle()
+    LaunchedEffect(container) { container.corruptFiles.lookBack() }
+    if (!shown) return
+    PixelMenu(
+        title = "Your data could not be opened. Nothing was deleted: it was set aside on this phone. " +
+            "Restore a backup in the Back room.",
+        options = emptyList(),
+        dismissText = "OK",
+        onDismiss = { container.applicationScope.launch { container.corruptFiles.told() } },
+    )
 }
 
 @Composable
