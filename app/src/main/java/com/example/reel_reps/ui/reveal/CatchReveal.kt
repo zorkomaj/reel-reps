@@ -86,8 +86,9 @@ fun CatchReveal(container: AppContainer) {
 @Composable
 private fun CatchPanel(fish: RevealedFish, played: MutableIntState, onClose: () -> Unit) {
     val moment by remember(played) { derivedStateOf { RevealTimeline.at(played.intValue) } }
-    val drawings by produceState<CatchDrawings?>(null, fish.species, fish.catch.shiny) {
-        value = CatchDrawings.of(fish.species, fish.catch.shiny)
+    // Null until that was tried. If it fails, the rest is shown without a picture.
+    val drawn by produceState<Drawn?>(null, fish.species, fish.catch.shiny) {
+        value = Drawn(orNull("draw ${fish.species.id}") { CatchDrawings.of(fish.species, fish.catch.shiny) })
     }
     // With reduced motion the button is there at once, as it is after a skip.
     val still = LocalReducedMotion.current
@@ -101,7 +102,7 @@ private fun CatchPanel(fish: RevealedFish, played: MutableIntState, onClose: () 
         played.intValue = RevealTimeline.END_MS
     }
 
-    Play(played, RevealTimeline.END_MS, ready = drawings != null)
+    Play(played, RevealTimeline.END_MS, ready = drawn != null)
     ClearFocusBehind()
     val banner = bannerText(fish)
     OverlayGround(
@@ -112,7 +113,7 @@ private fun CatchPanel(fish: RevealedFish, played: MutableIntState, onClose: () 
     ) {
         RevealPanel(banner, moment.panelY, moment.bannerY) {
             Column {
-                Stage(fish, moment.stage, drawings)
+                Stage(fish, moment.stage, drawn?.drawings)
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 20.dp)) {
                     Names(fish, Modifier.shownIf(moment.name))
                     LengthRow(fish, played, Modifier.padding(top = 12.dp).shownIf(moment.length))

@@ -22,6 +22,9 @@ import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** What came of drawing a catch: no [drawings] for an animal that cannot be drawn. */
+internal class Drawn(val drawings: CatchDrawings?)
+
 /** The animal of a catch, in its colours and as the four growing silhouettes. */
 internal class CatchDrawings(val fish: PixelMap, val silhouettes: List<PixelMap>) {
     companion object {

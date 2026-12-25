@@ -12,6 +12,7 @@ import com.example.reel_reps.data.RoutineRepository
 import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.game.GameOverview
 import com.example.reel_reps.data.game.GameReads
+import com.example.reel_reps.ui.reveal.triedAgain
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -37,10 +38,11 @@ class TodayViewModel(
 
     /**
      * Null until the database has answered. Apart from [state], so that starting a workout never waits
-     * for the game. Followed only while Today is shown.
+     * for the game, nor fails with it. Followed only while Today is shown.
      */
     val game: StateFlow<GameOverview?> =
-        gameReads.overview.stateIn(viewModelScope, SharingStarted.WhileSubscribed(GAME_KEPT_MS), null)
+        gameReads.overview.triedAgain("the game for Today")
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(GAME_KEPT_MS), null)
 
     /** Null chooses the empty workout. */
     fun select(routineId: Long?) {

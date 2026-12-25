@@ -16,6 +16,7 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +32,7 @@ import com.example.reel_reps.AppContainer
 import com.example.reel_reps.core.sprite.SpriteLook
 import com.example.reel_reps.data.game.RevealedFish
 import com.example.reel_reps.ui.fish.FishBox
+import com.example.reel_reps.ui.fish.FishImages
 import com.example.reel_reps.ui.fish.FishSprite
 import com.example.reel_reps.ui.pixel.ButtonVariant
 import com.example.reel_reps.ui.pixel.ClearFocusBehind
@@ -116,6 +118,11 @@ private fun HaulPanel(fish: List<RevealedFish>, played: MutableIntState, onClose
 @Composable
 private fun HaulCell(fish: RevealedFish) {
     val frame = fish.species.rarity.look.frame
+    val look = SpriteLook(shiny = fish.catch.shiny)
+    // Tried here first, because FishSprite has no answer to an animal that cannot be drawn. It finds the drawing kept.
+    val canBeDrawn by produceState(false, fish.species, look) {
+        value = orNull("draw ${fish.species.id}") { FishImages.fit(fish.species, FishBox.FAVOURITE, look) } != null
+    }
     Box(
         Modifier
             .size(CELL_WIDTH.dp, 88.dp)
@@ -127,12 +134,9 @@ private fun HaulCell(fish: RevealedFish) {
                 insetFrame(frame, 4)
             },
     ) {
-        FishSprite(
-            fish.species,
-            FishBox.FAVOURITE,
-            SpriteLook(shiny = fish.catch.shiny),
-            Modifier.align(Alignment.TopCenter).padding(top = 22.dp),
-        )
+        if (canBeDrawn) {
+            FishSprite(fish.species, FishBox.FAVOURITE, look, Modifier.align(Alignment.TopCenter).padding(top = 22.dp))
+        }
         if (fish.isNew) {
             Box(Modifier.height(20.dp).background(Pal.yellow).padding(start = 7.dp, end = 6.dp)) {
                 PixelText("New", PixelType.s, maxLines = 1)

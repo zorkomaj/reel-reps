@@ -14,7 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-private val wrasse = Species(
+internal val wrasse = Species(
     id = "labrus_mixtus",
     no = 17,
     name = "Cuckoo wrasse",
@@ -30,7 +30,7 @@ private val wrasse = Species(
     sprite = SpriteSpec(SpriteForm.cuckoo),
 )
 
-private fun caught(
+internal fun caught(
     id: Long = 1,
     source: CastSource = CastSource.SET,
     lengthMm: Int = 310,
