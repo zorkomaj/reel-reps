@@ -260,8 +260,8 @@ class DemoModeTest {
         }
     }
 
-    /** The titles on the awnings: all headings but those within Today. */
-    private fun signs() = texts(isHeading()) - setOf("Pick a routine", "Your waters")
+    /** The titles on the awnings: all headings but those within Today and the Aquarium. */
+    private fun signs() = texts(isHeading()) - setOf("Pick a routine", "Your waters", "Favourites")
 
     private fun assertShows(title: String, centre: String, database: String) {
         waitForCentreButton(centre)
