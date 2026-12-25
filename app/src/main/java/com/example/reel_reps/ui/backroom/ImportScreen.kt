@@ -298,7 +298,7 @@ private fun OpenTitlePlate(title: String, match: TitleMatch?, onPick: () -> Unit
 private fun ImportButton(now: ImportState.Choosing, onImport: () -> Unit) = Column(onPage) {
     val open = now.preview.unmatchedTitles.size
     val why = when {
-        now.checking -> "Checking your answer."
+        now.checking -> if (now.outdated) "Checking the file again." else "Checking your answer."
         open == 1 -> "1 title still needs an answer."
         open > 1 -> "$open titles still need an answer."
         now.nothingNew -> "There is nothing new in this file."

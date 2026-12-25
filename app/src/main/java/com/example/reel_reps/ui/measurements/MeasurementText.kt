@@ -53,16 +53,20 @@ internal fun keypadFor(metric: String): KeypadMode = when (suffixOf(metric)) {
 internal fun kindsOf(stored: Collection<String>): List<String> =
     stored.distinct().sortedWith(compareBy({ !isBodyweight(it) }, ::metricLabel, { it }))
 
-internal fun isBodyweight(metric: String): Boolean = metricLabel(metric) == metricLabel(BODYWEIGHT)
+/** Kinds with the same key read as the same thing. */
+private fun sameKey(metric: String): String = metricLabel(metric).lowercase()
+
+internal fun isBodyweight(metric: String): Boolean = sameKey(metric) == sameKey(BODYWEIGHT)
 
 /**
  * What can be added by hand: the [stored] kinds, then the usual ones. The names of the usual ones are
  * a guess at Hevy's. Where a stored kind reads the same, only that one is offered: it is the same thing.
+ * So there is always one that [isBodyweight].
  */
 internal fun enterableMetrics(stored: Collection<String>): List<String> {
     val kinds = kindsOf(stored)
-    val taken = kinds.map { metricLabel(it).lowercase() }.toSet()
-    return kinds + KNOWN.filter { metricLabel(it).lowercase() !in taken }
+    val taken = kinds.map(::sameKey).toSet()
+    return kinds + KNOWN.filter { sameKey(it) !in taken }
 }
 
 /**

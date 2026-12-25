@@ -20,6 +20,10 @@ class ImportViewModel(
 ) : ViewModel() {
     val state: StateFlow<ImportState> = session.state
 
+    init {
+        session.recheck()
+    }
+
     /** The title that an exercise is being picked for. */
     private var askedFor: String? = null
 

@@ -42,6 +42,7 @@ class HevyImportSessionTest {
     private var prepare: suspend () -> Unit = {}
     private var previewFails: Throwable? = null
     private var importFails: Exception? = null
+    private var matches = listOf(TitleMatch("rope climb", "climb", "Rope Climb", SetKind.WEIGHT_REPS, MatchSource.NAME))
     private var workouts = 2
     private var here = 0
 
@@ -58,7 +59,7 @@ class HevyImportSessionTest {
                 sets = 9,
                 alreadyImported = here,
                 unmatchedTitles = unknown - answers.keys,
-                matches = listOf(TitleMatch("rope climb", "climb", "Rope Climb", SetKind.WEIGHT_REPS, MatchSource.NAME)),
+                matches = matches,
             )
         },
         import = { text, zone, answers ->
@@ -239,6 +240,64 @@ class HevyImportSessionTest {
         session.answer("Toss", ROW)
         runCurrent()
         assertEquals(listOf("Toss", "Haul", "rope climb"), session.choosing().openTitles)
+    }
+
+    private fun makeToss() {
+        unknown -= "Toss"
+        matches += TitleMatch("Toss", "toss", "Toss", SetKind.TIMED, MatchSource.NAME)
+    }
+
+    @Test
+    fun aWorkoutDeletedMeanwhileCanBeImportedAgain() = runTest {
+        here = 2
+        val session = answered()
+        assertTrue(session.choosing().nothingNew)
+        here = 1
+        session.recheck()
+        assertFalse("not before the preview says so", session.choosing().canImport)
+        runCurrent()
+        assertTrue(session.choosing().canImport)
+        assertEquals(setOf("Toss", "Haul"), session.choosing().answers.keys)
+    }
+
+    @Test
+    fun anExerciseMadeMeanwhileIsFound() = runTest {
+        val session = session()
+        session.open { "file" }
+        runCurrent()
+        makeToss()
+        session.recheck()
+        runCurrent()
+        assertEquals(listOf("Haul"), session.choosing().openTitles)
+        assertFalse(session.choosing().canCreate("Toss"))
+    }
+
+    @Test
+    fun anAnswerDuringTheRecheckLosesNeither() = runTest {
+        val session = session()
+        session.open { "file" }
+        runCurrent()
+        makeToss()
+        session.recheck()
+        session.answer("Haul", CUSTOM)
+        runCurrent()
+        assertFalse(session.choosing().canCreate("Toss"))
+        assertTrue(session.choosing().canImport)
+        session.answer("Haul", ROW)
+        session.recheck()
+        runCurrent()
+        assertEquals(mapOf("Haul" to ROW), session.choosing().answers)
+        assertFalse(session.choosing().checking)
+    }
+
+    @Test
+    fun aRecheckThatFailsKeepsTheAnswersAndSaysSo() = runTest {
+        val session = answered()
+        previewFails = IllegalStateException("database")
+        session.recheck()
+        runCurrent()
+        assertEquals(setOf("Toss", "Haul"), session.choosing().answers.keys)
+        assertEquals("This file could not be checked again. What it says here may be out of date.", session.choosing().problem)
     }
 
     @Test

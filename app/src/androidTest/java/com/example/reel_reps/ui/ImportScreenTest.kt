@@ -154,6 +154,46 @@ class ImportScreenTest : PageTest() {
         assertEquals(0, count(hasText("Kettle Toss")))
     }
 
+    private fun leaveAndReturn(meanwhile: suspend () -> Unit) {
+        goBack()
+        waitForSign("Back room")
+        runBlocking { meanwhile() }
+        tap("Import from Hevy")
+        waitForSign("Import from Hevy")
+    }
+
+    @Test
+    fun aWorkoutDeletedMeanwhileCanBeImportedAgain() {
+        showImport()
+        pick(csv(line("Cable Row")))
+        reach("Import")
+        tap("Import")
+        waitFor(hasText("Import done"))
+        reach("Import another file")
+        tap("Import another file")
+        reach("There is nothing new in this file.")
+        leaveAndReturn { container.workouts.delete(workouts().single().workout.id) }
+        reach("Import")
+        waitUntil { runCatching { button("Import").assertIsEnabled() }.isSuccess }
+        assertEquals(0, count(hasText("There is nothing new in this file.")))
+        tap("Import")
+        waitFor(hasText("Import done"))
+        assertEquals(1, workouts().size)
+    }
+
+    @Test
+    fun anExerciseMadeMeanwhileIsFoundAndNotOfferedAgain() {
+        showImport()
+        pick(csv(line("Kettle Toss")))
+        reach("Not in your exercises")
+        leaveAndReturn { container.exercises.createCustom("Kettle Toss", MuscleGroup.CORE, SetKind.TIMED) }
+        reach("Becomes Kettle Toss · timed hold")
+        assertEquals(0, count(hasText("Not in your exercises")))
+        tap("Kettle Toss")
+        waitFor(hasText("Pick one"))
+        assertEquals(0, count(hasText("New one")))
+    }
+
     @Test
     fun aFilePickedBeforeTheLibraryIsFilledFindsItsExercises() {
         container.database.openHelper.writableDatabase.execSQL("DELETE FROM meta")

@@ -60,6 +60,15 @@ class MeasurementTextTest {
         assertEquals(emptyList<String>(), listOf(BODYWEIGHT, "neck_cm", "waist_cm").filter { it in kinds })
     }
 
+    /** The form starts at bodyweight, whatever it is called. */
+    @Test
+    fun oneOfTheKindsIsAlwaysBodyweight() {
+        for (stored in listOf("BodyWeight_kg", "BODYWEIGHT", "bodyweight_lbs", "weight_kg", "waist_cm")) {
+            assertEquals(stored, 1, enterableMetrics(listOf(stored)).count(::isBodyweight))
+        }
+        assertEquals("BodyWeight_kg", enterableMetrics(listOf("BodyWeight_kg", "arm")).first())
+    }
+
     @Test
     fun kindsOfOneNameShowTheirUnit() {
         val kinds = listOf("waist_cm", "waist_in", "hips_cm", "neck", "neck_cm")

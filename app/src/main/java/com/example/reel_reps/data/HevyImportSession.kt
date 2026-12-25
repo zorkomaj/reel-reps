@@ -31,6 +31,8 @@ sealed interface ImportState {
         val problem: String? = null,
         /** The answers that [preview] was made with. */
         val checked: Map<String, Resolution> = emptyMap(),
+        /** The app's workouts and exercises may have changed since [first] was made. */
+        val outdated: Boolean = false,
     ) : ImportState {
         val nothingNew: Boolean get() = preview.workouts == preview.alreadyImported
 
@@ -108,12 +110,18 @@ class HevyImportSession(
     }
 
     /** Says what [title] means, or with null that the importer's own match counts again. */
-    fun answer(title: String, answer: Resolution?) {
+    fun answer(title: String, answer: Resolution?) = check {
+        it.copy(answers = if (answer == null) it.answers - title else it.answers + (title to answer), problem = null)
+    }
+
+    /** For a page that opens: workouts and exercises can have changed since it was left. */
+    fun recheck() = check { it.copy(outdated = true) }
+
+    private fun check(change: (ImportState.Choosing) -> ImportState.Choosing) {
         while (true) {
             val before = _state.value as? ImportState.Choosing ?: return
-            val answers = if (answer == null) before.answers - title else before.answers + (title to answer)
-            val checking = before.copy(answers = answers, checking = true, problem = null)
-            // Another answer or its preview can come in between. This one is then added to that.
+            val checking = change(before).copy(checking = true)
+            // Another change or its preview can come in between. This one is then added to that.
             if (!_state.compareAndSet(before, checking)) continue
             scope.launch { _state.compareAndSet(checking, checked(checking)) }
             return
@@ -121,7 +129,9 @@ class HevyImportSession(
     }
 
     private suspend fun checked(asked: ImportState.Choosing): ImportState = try {
-        asked.copy(preview = preview(asked.text, asked.zone, asked.answers), checking = false, checked = asked.answers)
+        val first = if (asked.outdated) preview(asked.text, asked.zone, emptyMap()) else asked.first
+        val preview = if (asked.answers.isEmpty()) first else preview(asked.text, asked.zone, asked.answers)
+        asked.copy(first = first, preview = preview, checking = false, checked = asked.answers, outdated = false)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -132,8 +142,15 @@ class HevyImportSession(
     }
 
     /** Back to what the preview shows, so that nothing unchecked is imported. */
-    private fun ImportState.Choosing.takenBack() =
-        copy(answers = checked, checking = false, problem = "Your last answer could not be checked. Please give it again.")
+    private fun ImportState.Choosing.takenBack() = copy(
+        answers = checked,
+        checking = false,
+        problem = if (answers == checked) {
+            "This file could not be checked again. What it says here may be out of date."
+        } else {
+            "Your last answer could not be checked. Please give it again."
+        },
+    )
 
     /** Only from [ImportState.Choosing], so that the second tap of a double tap finds nothing to start. */
     fun import() {
