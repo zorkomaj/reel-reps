@@ -2,6 +2,10 @@ package com.example.reel_reps
 
 import android.content.Context
 import android.content.Intent
+import com.example.reel_reps.core.game.Water
+import com.example.reel_reps.steps.FixedSteps
+import com.example.reel_reps.steps.NoSteps
+import com.example.reel_reps.steps.StepSource
 import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.records.EditWorkoutRoute
 import com.example.reel_reps.ui.records.ExerciseRecordsRoute
@@ -11,10 +15,15 @@ import com.example.reel_reps.ui.shell.BackRoomPage
 import com.example.reel_reps.ui.shell.BackupPage
 import com.example.reel_reps.ui.shell.ExercisesPage
 import com.example.reel_reps.ui.shell.ExportPage
+import com.example.reel_reps.ui.shell.FishPage
 import com.example.reel_reps.ui.shell.ImportPage
+import com.example.reel_reps.ui.shell.JournalRoute
 import com.example.reel_reps.ui.shell.MeasurementsPage
 import com.example.reel_reps.ui.shell.RoutinePage
 import com.example.reel_reps.ui.shell.RoutinesPage
+import com.example.reel_reps.ui.shell.StepsPage
+import com.example.reel_reps.ui.shell.TankPickerPage
+import com.example.reel_reps.ui.shell.WorkoutSummaryPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -36,9 +45,9 @@ object DemoMode {
         val value = intent.getStringExtra(EXTRA)
         return DemoLaunch(
             openAt = when (value) {
-                "workout", "workout-rest", "workout-kinds" -> Dest.WORKOUT
-                "journal" -> Dest.JOURNAL
-                "tank" -> Dest.AQUARIUM
+                "workout", "workout-rest", "workout-kinds", "workout-catch", "workout-shiny" -> Dest.WORKOUT
+                "journal", "journal-detail", "journal-detail-uncaught", "journal-hidden" -> Dest.JOURNAL
+                "tank", "tank-picker" -> Dest.AQUARIUM
                 "records", "exercise-records", "workout-detail", "history-edit" -> Dest.RECORDS
                 else -> Dest.TODAY
             },
@@ -48,7 +57,7 @@ object DemoMode {
                 else -> null
             },
             prepare = {
-                freshContainer(appContext).also {
+                freshContainer(appContext, stepsFor(value)).also {
                     when (value) {
                         "today" -> DemoRoutines.pushPullLegs(it)
                         "today-four" -> DemoRoutines.pushPullLegsAndFullBody(it)
@@ -69,6 +78,17 @@ object DemoMode {
                             DemoFiles.askToRestore(it, appContext)
                         }
                         "backroom", "picker", "routines", "routine-editor" -> DemoRoutines.threeDays(it)
+                        "journal", "journal-detail", "journal-detail-uncaught", "journal-hidden", "tank", "tank-picker", "steps" ->
+                            DemoGame.sample(it)
+                        "steps-denied" -> DemoGame.sample(it, walking = false)
+                        "today-game" -> {
+                            DemoRoutines.pushPullLegs(it)
+                            DemoGame.sample(it)
+                        }
+                        "workout-catch" -> DemoGame.catchToSee(it)
+                        "workout-shiny" -> DemoGame.shinyToSee(it)
+                        "sea-haul" -> DemoGame.seaHaul(it)
+                        "workout-summary" -> DemoGame.finishedWorkout(it)
                     }
                 }
             },
@@ -85,14 +105,29 @@ object DemoMode {
                 "history" -> ({ RecordsRoute(history = true) })
                 "workout-detail" -> ({ WorkoutDetailRoute(DemoRecords.newestWorkout(it)) })
                 "history-edit" -> ({ EditWorkoutRoute(DemoRecords.newestWorkout(it)) })
+                "journal-detail" -> ({ FishPage(DemoGame.MACKEREL) })
+                "journal-detail-uncaught" -> ({ FishPage(DemoGame.FLOUNDER) })
+                "journal-hidden" -> ({ JournalRoute(Water.HIDDEN.name) })
+                "tank-picker" -> ({ TankPickerPage(6) }) // the first empty place
+                "steps", "steps-denied" -> ({ StepsPage })
+                "workout-summary" -> ({ WorkoutSummaryPage(DemoRecords.newestWorkout(it)) })
                 else -> null
             },
         )
     }
 
+    /** Never the phone's own steps. */
+    private fun stepsFor(value: String?): StepSource = when (value) {
+        "journal", "journal-detail", "journal-detail-uncaught", "journal-hidden", "tank", "tank-picker", "steps",
+        "today-game", "workout-catch", "workout-shiny", "sea-haul", "workout-summary",
+        -> FixedSteps(DemoGame.steps())
+        "steps-denied" -> DeniedSteps
+        else -> NoSteps
+    }
+
     /** An earlier demo still on screen keeps its unlinked file; it is not closed under its feet. */
-    private suspend fun freshContainer(context: Context): AppContainer = withContext(Dispatchers.IO) {
+    private suspend fun freshContainer(context: Context, steps: StepSource): AppContainer = withContext(Dispatchers.IO) {
         context.deleteDatabase(DATABASE_NAME)
-        AppContainer(context, DATABASE_NAME, NoRestAlarms, NoRestNotifier).also { it.librarySeeder.seed() }
+        AppContainer(context, DATABASE_NAME, NoRestAlarms, NoRestNotifier, stepSource = steps).also { it.librarySeeder.seed() }
     }
 }

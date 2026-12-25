@@ -13,7 +13,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import com.example.reel_reps.AppContainer
@@ -29,7 +28,6 @@ import org.junit.Rule
 import org.junit.Test
 
 private const val TEST_DB = "shell-test.db"
-private const val CLOSED = "Opens when the fish arrive"
 
 class ShellTest {
     @get:Rule
@@ -77,16 +75,10 @@ class ShellTest {
     }
 
     @Test
-    fun journalAndAquariumShowClosedKiosk() {
-        for (label in listOf("Journal", "Aquarium")) {
+    fun everyTabShowsItsSign() {
+        for (label in listOf("Journal", "Aquarium", "Today", "Records")) {
             tab(label).performClick()
             assertSign(label)
-            compose.onNodeWithText(CLOSED).assertIsDisplayed()
-        }
-        for (label in listOf("Today", "Records")) {
-            tab(label).performClick()
-            assertSign(label)
-            compose.onNodeWithText(CLOSED).assertDoesNotExist()
         }
     }
 

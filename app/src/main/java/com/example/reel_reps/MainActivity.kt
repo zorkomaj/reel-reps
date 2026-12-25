@@ -77,6 +77,12 @@ class MainActivity : ComponentActivity() {
         finish()
     }
 
+    /** A demo shows its own steps, and must not pay out the owner's. */
+    override fun onStart() {
+        super.onStart()
+        if (!isDemo) (application as ReelRepsApplication).container.gameController.onAppShown()
+    }
+
     /**
      * A demo ends when it leaves the screen. Left in its task, the launcher icon would bring it back,
      * and sets logged then would go to the demo's file instead of the owner's.

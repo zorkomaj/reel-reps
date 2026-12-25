@@ -24,6 +24,8 @@ import com.example.reel_reps.ui.backroom.ImportViewModel
 import com.example.reel_reps.ui.exercises.ExercisePickerScreen
 import com.example.reel_reps.ui.exercises.ExercisePickerViewModel
 import com.example.reel_reps.ui.exercises.ExercisesScreen
+import com.example.reel_reps.ui.journal.FishPageScreen
+import com.example.reel_reps.ui.journal.FishPageViewModel
 import com.example.reel_reps.ui.measurements.MeasurementsScreen
 import com.example.reel_reps.ui.measurements.MeasurementsViewModel
 import com.example.reel_reps.ui.pixel.AwningStripe
@@ -31,6 +33,12 @@ import com.example.reel_reps.ui.routines.RoutineEditorScreen
 import com.example.reel_reps.ui.routines.RoutineEditorViewModel
 import com.example.reel_reps.ui.routines.RoutinesScreen
 import com.example.reel_reps.ui.routines.RoutinesViewModel
+import com.example.reel_reps.ui.steps.StepsScreen
+import com.example.reel_reps.ui.steps.StepsViewModel
+import com.example.reel_reps.ui.summary.WorkoutSummaryScreen
+import com.example.reel_reps.ui.summary.WorkoutSummaryViewModel
+import com.example.reel_reps.ui.tank.TankPickerScreen
+import com.example.reel_reps.ui.tank.TankPickerViewModel
 import com.example.reel_reps.ui.workout.WorkoutViewModel
 import kotlinx.serialization.Serializable
 
@@ -48,6 +56,16 @@ sealed interface SubPage
 @Serializable data object NewRoutinePage : SubPage
 @Serializable data class RoutinePage(val routineId: Long) : SubPage
 
+/** A fish of the journal, by its species id. */
+@Serializable data class FishPage(val speciesId: String) : SubPage
+
+/** Chooses the fish for one place of the tank. */
+@Serializable data class TankPickerPage(val place: Int) : SubPage
+
+/** What the workout that was just finished brought. */
+@Serializable data class WorkoutSummaryPage(val workoutId: Long) : SubPage
+@Serializable data object StepsPage : SubPage
+
 /** Picks an exercise for a title on the import page directly below. */
 @Serializable internal data object ExerciseForTitlePage : SubPage
 
@@ -58,7 +76,7 @@ sealed interface SubPage
 @Serializable internal data object AddToWorkoutPage : SubPage
 @Serializable internal data class SwapInWorkoutPage(val workoutExerciseId: Long) : SubPage
 
-/** The pages of Today, and those of the Workout screen, which work on its [workout]. */
+/** The pages of Today, the Journal and the Aquarium, and those of the Workout screen, which work on its [workout]. */
 internal fun NavGraphBuilder.subPages(
     container: AppContainer,
     navController: NavHostController,
@@ -88,6 +106,34 @@ internal fun NavGraphBuilder.subPages(
     }
     composable<ExportPage> { entry ->
         ExportScreen(viewModel(factory = ExportViewModel.factory(container)), AwningStripe.Today, onBack = { leave(entry) })
+    }
+    composable<StepsPage> { entry ->
+        StepsScreen(viewModel(factory = StepsViewModel.factory(container)), AwningStripe.Today, onBack = { leave(entry) })
+    }
+    composable<WorkoutSummaryPage> { entry ->
+        val workoutId = remember(entry) { entry.toRoute<WorkoutSummaryPage>().workoutId }
+        WorkoutSummaryScreen(
+            vm = viewModel(factory = WorkoutSummaryViewModel.factory(container, workoutId)),
+            stripe = AwningStripe.Today,
+            onOpenFish = { openPage(FishPage(it)) },
+            onBack = { leave(entry) },
+        )
+    }
+    composable<FishPage> { entry ->
+        val speciesId = remember(entry) { entry.toRoute<FishPage>().speciesId }
+        FishPageScreen(
+            vm = viewModel(factory = FishPageViewModel.factory(container, speciesId)),
+            stripe = AwningStripe.Journal,
+            onBack = { leave(entry) },
+        )
+    }
+    composable<TankPickerPage> { entry ->
+        val place = remember(entry) { entry.toRoute<TankPickerPage>().place }
+        TankPickerScreen(
+            vm = viewModel(factory = TankPickerViewModel.factory(container, place)),
+            stripe = AwningStripe.Aquarium,
+            onBack = { leave(entry) },
+        )
     }
     composable<ExercisesPage> { entry ->
         ExercisesScreen(pickerViewModel(container), AwningStripe.Today, onBack = { leave(entry) })

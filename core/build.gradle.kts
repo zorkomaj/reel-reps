@@ -35,9 +35,12 @@ tasks.register<JavaExec>("generateExerciseLibrary") {
     args(exerciseSource.asFile.path, asset.asFile.path)
 }
 
-// LibraryAssetTest reads these, so a changed asset has to rerun the tests.
+// LibraryAssetTest and RosterTest read these, so a changed asset has to rerun the tests.
 tasks.test {
     inputs.files(appAssets.file("exercises.json"), appAssets.file("hevy_aliases.json"))
         .withPropertyName("exerciseAssets")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(appAssets.dir("roster"))
+        .withPropertyName("rosterAssets")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }

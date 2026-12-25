@@ -422,7 +422,7 @@ class RestTimerTest {
             settle()
             assertNotNull(timer.state.value)
             failEveryDelete()
-            if (finish) assertEquals(FinishResult.Finished(1), viewModel.finish()) else assertTrue(viewModel.discard())
+            if (finish) assertEquals(FinishResult.Finished(1, workoutId), viewModel.finish()) else assertTrue(viewModel.discard())
             assertNull(workouts.observeInProgress().first())
             assertNothingShown(timer)
             failEveryDelete(false)

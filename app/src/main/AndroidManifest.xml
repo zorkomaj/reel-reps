@@ -5,6 +5,12 @@
     <!-- For the end of a rest. The first is granted at install; the app asks for the second. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Reads the day's steps while the app is open. The app asks for it on the Steps page. -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+
+    <queries>
+        <package android:name="com.google.android.apps.healthdata" />
+    </queries>
 
     <application
         android:name=".ReelRepsApplication"
@@ -32,6 +38,24 @@
         <receiver
             android:name=".rest.RestAlarmReceiver"
             android:exported="false" />
+
+        <!-- Says why steps are read. Health Connect opens it from its own permission screens. -->
+        <activity
+            android:name=".steps.StepsRationaleActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Reelreps" />
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".steps.StepsRationaleActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
     </application>
 
 </manifest>

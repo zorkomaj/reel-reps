@@ -176,7 +176,7 @@ class WorkoutViewModel(
         val ticked = workouts.finish(workout.workout.id, nowMs)
         if (ticked == 0) return FinishResult.NothingDone
         restTimer.cancel()
-        return FinishResult.Finished(doneSets)
+        return FinishResult.Finished(doneSets, workout.workout.id)
     }
 
     private suspend fun inProgress(): WorkoutWithExercises? = workouts.observeInProgress().first()

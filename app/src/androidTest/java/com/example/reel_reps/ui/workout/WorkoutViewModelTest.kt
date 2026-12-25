@@ -239,12 +239,13 @@ class WorkoutViewModelTest {
         val bench = exercise("Bench")
         workouts.logSession(bench, NOW - 3 * DAY_MS, 45.0 to 10)
         val viewModel = startedWith(bench)
-        val first = viewModel.awaitWorkout().rows().single()
+        val state = viewModel.awaitWorkout()
+        val first = state.rows().single()
         viewModel.edit(first.id, 60.0, 10, null)
         viewModel.tick(first.id)
         assertEquals(Outcome.BEAT, viewModel.await { it.doneSets == 1 }.rows().single().outcome)
         now = NOW + 1
-        assertEquals(FinishResult.Finished(1), viewModel.finish())
+        assertEquals(FinishResult.Finished(1, state.workoutId), viewModel.finish())
         viewModel.state.await { it == null }
 
         now = NOW + DAY_MS
@@ -442,7 +443,7 @@ class WorkoutViewModelTest {
             val setId = workouts.setsOf(id, entryId).first().id
             viewModel.edit(setId, 45.0, 10, null)
             viewModel.tick(setId)
-            assertEquals(FinishResult.Finished(1), viewModel.finish())
+            assertEquals(FinishResult.Finished(1, id), viewModel.finish())
             val finished = workouts.get(id)
 
             viewModel.lateWrite(setId, entryId)
@@ -462,7 +463,7 @@ class WorkoutViewModelTest {
         val entryId = state.exercises.single().workoutExerciseId
         viewModel.edit(setId, 45.0, 10, null)
         viewModel.tick(setId)
-        assertEquals(FinishResult.Finished(1), viewModel.finish())
+        assertEquals(FinishResult.Finished(1, state.workoutId), viewModel.finish())
         val finished = workouts.get(state.workoutId)
 
         viewModel.start(null, "Next")
@@ -488,7 +489,7 @@ class WorkoutViewModelTest {
         viewModel.tick(setId)
 
         val finished = withContext(Dispatchers.Default) { withTimeout(10_000) { viewModel.finish() } }
-        assertEquals(FinishResult.Finished(1), finished)
+        assertEquals(FinishResult.Finished(1, id), finished)
         assertEquals(listOf(setId), workouts.setsOf(id, entryId).map { it.id })
     }
 
@@ -503,7 +504,7 @@ class WorkoutViewModelTest {
         repeat(50) { first.edit(setId, it.toDouble(), 10, null) }
         first.tick(setId)
 
-        assertEquals(FinishResult.Finished(1), second.finish())
+        assertEquals(FinishResult.Finished(1, state.workoutId), second.finish())
         val kept = workouts.get(state.workoutId)!!.exercises.single().sets.single()
         assertEquals(setId to 49.0, kept.id to kept.weightKg)
     }
@@ -579,7 +580,7 @@ class WorkoutViewModelTest {
         viewModel.tick(set.id)
         now = NOW + 500
 
-        assertEquals(FinishResult.Finished(1), viewModel.finish()) // waits for the tick before it
+        assertEquals(FinishResult.Finished(1, state.workoutId), viewModel.finish()) // waits for the tick before it
 
         viewModel.state.await { it == null }
         val finished = workouts.get(state.workoutId)!!
@@ -597,7 +598,7 @@ class WorkoutViewModelTest {
         viewModel.edit(set.id, 20.0, 10, null)
         viewModel.tick(set.id)
 
-        assertEquals(FinishResult.Finished(0), viewModel.finish())
+        assertEquals(FinishResult.Finished(0, state.workoutId), viewModel.finish())
         assertEquals(WorkoutStatus.FINISHED, workouts.get(state.workoutId)!!.workout.status)
     }
 

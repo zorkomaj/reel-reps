@@ -13,6 +13,7 @@ import com.example.reel_reps.data.HevyImportSession
 import com.example.reel_reps.data.HevyImporter
 import com.example.reel_reps.data.LibrarySeeder
 import com.example.reel_reps.data.MeasurementRepository
+import com.example.reel_reps.data.RosterAssets
 import com.example.reel_reps.data.RoutineRepository
 import com.example.reel_reps.data.SystemDocuments
 import com.example.reel_reps.data.WorkoutExporter
@@ -20,11 +21,19 @@ import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.AppDatabase
 import com.example.reel_reps.data.db.CorruptFiles
+import com.example.reel_reps.data.game.GameController
+import com.example.reel_reps.data.game.GameReads
+import com.example.reel_reps.data.game.GameWriter
+import com.example.reel_reps.data.game.RoomGameReads
+import com.example.reel_reps.data.game.TankRepository
 import com.example.reel_reps.rest.AndroidRestAlarms
 import com.example.reel_reps.rest.AndroidRestNotifier
 import com.example.reel_reps.rest.RestAlarms
 import com.example.reel_reps.rest.RestNotifier
 import com.example.reel_reps.rest.RestTimer
+import com.example.reel_reps.steps.NoSteps
+import com.example.reel_reps.steps.StepSource
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,6 +45,7 @@ open class AppContainer(
     restAlarms: RestAlarms = AndroidRestAlarms(context.applicationContext),
     restNotifier: RestNotifier = AndroidRestNotifier(context.applicationContext),
     documents: Documents = SystemDocuments(context.applicationContext.contentResolver),
+    val stepSource: StepSource = NoSteps,
 ) {
     private val appContext = context.applicationContext
 
@@ -59,6 +69,22 @@ open class AppContainer(
 
     /** Its first use brings back the rest that was running when the process last ended. */
     val restTimer by lazy { RestTimer(database, workoutWrites, restAlarms, restNotifier, System::currentTimeMillis) }
+
+    val rosterAssets by lazy { RosterAssets { path -> appContext.assets.open(path).use { it.readBytes() } } }
+
+    /** Only to be used from within [workoutWrites]. */
+    val gameWriter by lazy {
+        GameWriter(database, workouts, rosterAssets::roster, System::currentTimeMillis, ZoneId::systemDefault)
+    }
+    val gameReads: GameReads by lazy {
+        RoomGameReads(database, rosterAssets::roster, System::currentTimeMillis, ZoneId::systemDefault)
+    }
+    val tank by lazy { TankRepository(database, rosterAssets::roster, workoutWrites) }
+
+    /** Does nothing until it is started. */
+    val gameController by lazy {
+        GameController(gameWriter, workoutWrites, restTimer, stepSource, applicationScope, System::currentTimeMillis)
+    }
 
     val librarySeeder by lazy {
         LibrarySeeder(database) { appContext.assets.open("exercises.json").use { it.readBytes() } }

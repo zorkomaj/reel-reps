@@ -95,7 +95,7 @@ enum class Removal {
 
 sealed interface FinishResult {
     /** [doneSets] leaves warm-ups out, so it is 0 when nothing else was ticked. */
-    data class Finished(val doneSets: Int) : FinishResult
+    data class Finished(val doneSets: Int, val workoutId: Long) : FinishResult
 
     data object NothingDone : FinishResult
 }

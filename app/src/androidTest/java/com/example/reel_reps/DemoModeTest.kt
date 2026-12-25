@@ -98,7 +98,7 @@ class DemoModeTest {
     fun opensTheRequestedScreen() {
         launch("journal").use {
             waitForCentreButton("Start workout")
-            compose.onNodeWithText("Opens when the fish arrive").assertExists()
+            compose.onNode(isHeading() and hasText("Journal")).assertExists()
         }
     }
 

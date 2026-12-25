@@ -1,7 +1,12 @@
 package com.example.reel_reps.data.db
 
 import androidx.room.TypeConverter
+import com.example.reel_reps.core.game.CastResult
+import com.example.reel_reps.core.game.CastSource
+import com.example.reel_reps.core.game.CastState
+import com.example.reel_reps.core.game.Water
 import com.example.reel_reps.core.library.MuscleGroup
+import com.example.reel_reps.core.logging.Outcome
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetType
 import kotlinx.serialization.json.Json
@@ -37,6 +42,36 @@ object Converters {
 
     @TypeConverter
     fun toWorkoutSource(value: String): WorkoutSource = WorkoutSource.valueOf(value)
+
+    @TypeConverter
+    fun fromWater(value: Water): String = value.name
+
+    @TypeConverter
+    fun toWater(value: String): Water = Water.valueOf(value)
+
+    @TypeConverter
+    fun fromCastSource(value: CastSource): String = value.name
+
+    @TypeConverter
+    fun toCastSource(value: String): CastSource = CastSource.valueOf(value)
+
+    @TypeConverter
+    fun fromCastResult(value: CastResult): String = value.name
+
+    @TypeConverter
+    fun toCastResult(value: String): CastResult = CastResult.valueOf(value)
+
+    @TypeConverter
+    fun fromCastState(value: CastState): String = value.name
+
+    @TypeConverter
+    fun toCastState(value: String): CastState = CastState.valueOf(value)
+
+    @TypeConverter
+    fun fromOutcome(value: Outcome): String = value.name
+
+    @TypeConverter
+    fun toOutcome(value: String): Outcome = Outcome.valueOf(value)
 
     @TypeConverter
     fun fromTextList(value: List<String>): String = Json.encodeToString(value)

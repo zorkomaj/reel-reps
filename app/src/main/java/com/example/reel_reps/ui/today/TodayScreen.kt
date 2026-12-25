@@ -51,7 +51,8 @@ private const val BOTTOM_PADDING = 28 + 28
 
 /**
  * UI spec 3.1. [onStart] is asked to start the routine, or the empty workout for null. While a workout
- * is in progress there is only the way back to it, [onOpenWorkout]. The date shown is [clock]'s.
+ * is in progress there is only the way back to it, [onOpenWorkout]. [onOpenSteps] opens the Steps page.
+ * The date shown is [clock]'s.
  */
 @Composable
 fun TodayScreen(
@@ -60,6 +61,7 @@ fun TodayScreen(
     onOpenWorkout: () -> Unit,
     onOpenBackRoom: () -> Unit,
     clock: () -> ZonedDateTime = ZonedDateTime::now,
+    onOpenSteps: () -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     ScreenFrame("Today", AwningStripe.Today, trailing = { AwningItems(onOpenBackRoom) }) {

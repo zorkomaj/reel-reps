@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -29,10 +30,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.example.reel_reps.AppContainer
+import com.example.reel_reps.core.game.Water
 import com.example.reel_reps.ui.backroom.RestoringPlate
-import com.example.reel_reps.ui.closed.ClosedKioskScreen
-import com.example.reel_reps.ui.pixel.AwningStripe
+import com.example.reel_reps.ui.journal.JournalScreen
+import com.example.reel_reps.ui.journal.JournalViewModel
 import com.example.reel_reps.ui.pixel.BottomBar
 import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.pixel.Pal
@@ -41,6 +44,10 @@ import com.example.reel_reps.ui.pixel.WorkoutStatus
 import com.example.reel_reps.ui.records.RecordsRoute
 import com.example.reel_reps.ui.records.isInRecords
 import com.example.reel_reps.ui.records.recordsScreens
+import com.example.reel_reps.ui.reveal.CatchReveal
+import com.example.reel_reps.ui.reveal.SeaHaul
+import com.example.reel_reps.ui.tank.TankScreen
+import com.example.reel_reps.ui.tank.TankViewModel
 import com.example.reel_reps.ui.today.TodayScreen
 import com.example.reel_reps.ui.today.TodayViewModel
 import com.example.reel_reps.ui.workout.WorkoutScreen
@@ -59,14 +66,17 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
 @Serializable private data object TodayRoute
-@Serializable private data object JournalRoute
+
+/** [water] is the name of the one to open the journal at. Without it, the Journal chooses. */
+@Serializable data class JournalRoute(val water: String? = null)
+
 @Serializable private data object WorkoutRoute
 @Serializable private data object AquariumRoute
 
 private val Dest.route: Any
     get() = when (this) {
         Dest.TODAY -> TodayRoute
-        Dest.JOURNAL -> JournalRoute
+        Dest.JOURNAL -> JournalRoute()
         Dest.WORKOUT -> WorkoutRoute
         Dest.AQUARIUM -> AquariumRoute
         Dest.RECORDS -> RecordsRoute()
@@ -98,12 +108,17 @@ fun AppShell(
         ?: navController.previousBackStackEntry?.dest
         ?: Dest.TODAY
 
-    Box(Modifier.fillMaxSize().sandGround()) {
-        Screens(container, navController, navigator)
-        Spacer(Modifier.fillMaxWidth().height(statusBarHeight()).background(Pal.ink))
-        Box(Modifier.align(Alignment.BottomCenter)) {
-            WorkoutAwareBottomBar(container, current, navigator::open)
+    val revealHold = remember { RevealHold() }
+    CompositionLocalProvider(LocalRevealHold provides revealHold) {
+        Box(Modifier.fillMaxSize().sandGround()) {
+            Screens(container, navController, navigator)
+            Spacer(Modifier.fillMaxWidth().height(statusBarHeight()).background(Pal.ink))
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                WorkoutAwareBottomBar(container, current, navigator::open)
+            }
         }
+        CatchReveal(container)
+        SeaHaul(container)
     }
     RestoringPlate(container.backupJobs.state)
     SetAsideNotice(container)
@@ -176,19 +191,35 @@ private fun Screens(container: AppContainer, navController: NavHostController, n
                 onStart = ::startWorkout,
                 onOpenWorkout = { navigator.open(Dest.WORKOUT) },
                 onOpenBackRoom = { navigator.openPage(BackRoomPage) },
+                onOpenSteps = { navigator.openPage(StepsPage) },
             )
         }
-        composable<JournalRoute> { ClosedKioskScreen("Journal", AwningStripe.Journal) }
+        composable<JournalRoute> { entry ->
+            val startWith = remember(entry) { entry.toRoute<JournalRoute>().water?.let(Water::valueOf) ?: Water.COAST }
+            JournalScreen(
+                vm = viewModel(factory = JournalViewModel.factory(container, startWith)),
+                onOpenFish = { navigator.openPage(FishPage(it)) },
+            )
+        }
         composable<WorkoutRoute> {
             WorkoutScreen(
                 vm = workout,
                 onPickExercise = { swapFor ->
                     navigator.openPage(if (swapFor == null) AddToWorkoutPage else SwapInWorkoutPage(swapFor))
                 },
-                onFinished = { navigator.open(Dest.TODAY) },
+                onFinished = { workoutId ->
+                    navigator.open(Dest.TODAY)
+                    if (workoutId != null) navigator.openPage(WorkoutSummaryPage(workoutId))
+                },
             )
         }
-        composable<AquariumRoute> { ClosedKioskScreen("Aquarium", AwningStripe.Aquarium) }
+        composable<AquariumRoute> {
+            TankScreen(
+                vm = viewModel(factory = TankViewModel.factory(container)),
+                onOpenFish = { navigator.openPage(FishPage(it)) },
+                onPick = { navigator.openPage(TankPickerPage(it)) },
+            )
+        }
         recordsScreens(container, navController, navigator::openPage)
         subPages(container, navController, workout, navigator::openPage)
     }

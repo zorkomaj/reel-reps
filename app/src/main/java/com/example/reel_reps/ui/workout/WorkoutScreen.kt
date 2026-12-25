@@ -58,10 +58,11 @@ internal const val TAG = "ReelReps"
 
 /**
  * The workout in progress. [onPickExercise] asks for an exercise to add, or to take the place of
- * `swapFor`. [onFinished] is called once the workout is over, finished or discarded.
+ * `swapFor`. [onFinished] is called once the workout is over: with its id if it was finished, with null if
+ * it was discarded.
  */
 @Composable
-fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit, onFinished: () -> Unit) {
+fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit, onFinished: (workoutId: Long?) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val ready by vm.ready.collectAsStateWithLifecycle()
     // Both live here because the workout is gone from the state before finish() returns.
@@ -70,15 +71,16 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
     val dialogs = rememberSetDialogs(vm)
     var open by dialogs::open
 
-    /** [write] ends the workout and says whether it did. If it did not, the question comes again. */
-    fun leave(write: suspend () -> Boolean) {
+    /** [write] ends the workout and says how. Null means that it did not, and the question comes again. */
+    fun leave(write: suspend () -> FinishResult?) {
         if (leaving) return
         leaving = true
         open = null
         // Navigation needs the main thread; the write queue answers from another one.
         scope.launch(Dispatchers.Main) {
             try {
-                if (write()) return@launch onFinished()
+                val result = write()
+                if (result != null) return@launch onFinished((result as? FinishResult.Finished)?.workoutId)
                 open = Open.Finish
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
@@ -89,10 +91,7 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
         }
     }
 
-    fun finish() = leave {
-        vm.finish()
-        true
-    }
+    fun finish() = leave { vm.finish() }
 
     val workout = state
     if (workout == null) {
@@ -128,7 +127,7 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
                 FinishDialog(sets.count { !it.done }, onFinish = ::finish, onDismiss = { open = null })
             } else {
                 // A tick can still be on its way, so the view model looks again before it deletes.
-                DiscardDialog(onDiscard = { leave(vm::discard) }, onDismiss = { open = null })
+                DiscardDialog(onDiscard = { leave { FinishResult.NothingDone.takeIf { vm.discard() } } }, onDismiss = { open = null })
             }
         }
     }
