@@ -10,7 +10,6 @@ import com.example.reel_reps.AppContainer
 import com.example.reel_reps.data.HevyImportSession
 import com.example.reel_reps.data.ImportState
 import com.example.reel_reps.data.Resolution
-import com.example.reel_reps.data.UnreadableFileException
 import com.example.reel_reps.data.readPickedText
 import kotlinx.coroutines.flow.StateFlow
 
@@ -26,7 +25,7 @@ class ImportViewModel(
 
     fun open(file: Uri) = session.open { read(file) }
 
-    fun noPicker() = session.open { throw UnreadableFileException(NO_PICKER) }
+    fun noPicker() = session.refuse(NO_PICKER)
 
     fun askFor(title: String) {
         askedFor = title

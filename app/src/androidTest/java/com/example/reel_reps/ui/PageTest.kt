@@ -102,12 +102,6 @@ abstract class PageTest {
 
     protected fun keyboardIsOpen(): Boolean = compose.activity.keyboardIsOpen()
 
-    /** What a keyboard sends goes to whatever has the focus. */
-    protected fun typeOnKeyboard(text: String) {
-        InstrumentationRegistry.getInstrumentation().sendStringSync(text)
-        compose.waitForIdle()
-    }
-
     protected fun assertMarked(label: String) =
         field(label).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
 

@@ -29,8 +29,13 @@ sealed interface ImportState {
         val preview: ImportPreview = first,
         val checking: Boolean = false,
         val problem: String? = null,
+        /** The answers that [preview] was made with. */
+        val checked: Map<String, Resolution> = emptyMap(),
     ) : ImportState {
         val nothingNew: Boolean get() = preview.workouts == preview.alreadyImported
+
+        /** Every title that needs an answer or needed one. */
+        val openTitles: List<String> get() = (first.unmatchedTitles + preview.unmatchedTitles).distinct()
 
         val canImport: Boolean get() = !checking && preview.unmatchedTitles.isEmpty() && !nothingNew
 
@@ -46,14 +51,16 @@ sealed interface ImportState {
 
 /**
  * One import from the picked file to its result. It lives in [scope], which outlives the page: an
- * import that has begun goes on when the page is left, and is found again when it is opened. Until
- * then everything is only in memory. [preview] and [import] are those of [HevyImporter].
+ * import that has begun goes on when the page is left, and the file and the answers stay until they
+ * are imported or another file is picked. Until then everything is only in memory. [preview] and
+ * [import] are those of [HevyImporter]. [prepare] is awaited before a file is first looked at.
  */
 class HevyImportSession(
     private val scope: CoroutineScope,
     private val preview: suspend (String, ZoneId, Map<String, Resolution>) -> ImportPreview,
     private val import: suspend (String, ZoneId, Map<String, Resolution>) -> ImportResult,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
+    private val prepare: suspend () -> Unit = {},
     private val onError: (Exception) -> Unit = {},
 ) {
     private val _state = MutableStateFlow<ImportState>(ImportState.Idle())
@@ -70,6 +77,7 @@ class HevyImportSession(
     private suspend fun opened(read: suspend () -> String): ImportState = try {
         val text = read()
         val zone = zone()
+        prepare()
         val first = preview(text, zone, emptyMap())
         if (first.workouts == 0) {
             ImportState.Idle("There are no workouts in this file.")
@@ -84,26 +92,48 @@ class HevyImportSession(
         ImportState.Idle(refusal(e, "workouts"))
     } catch (e: Exception) {
         onError(e)
-        ImportState.Idle(NOT_CHECKED)
+        ImportState.Idle("This file could not be checked.")
+    } catch (_: OutOfMemoryError) {
+        ImportState.Idle(TOO_LARGE)
+    }
+
+    /** [problem] kept a file from being picked. The one that is open stays. */
+    fun refuse(problem: String) = _state.update {
+        when (it) {
+            is ImportState.Importing -> it
+            // While an answer is being checked, its outcome would be dropped.
+            is ImportState.Choosing -> if (it.checking) it else it.copy(problem = problem)
+            else -> ImportState.Idle(problem)
+        }
     }
 
     /** Says what [title] means, or with null that the importer's own match counts again. */
     fun answer(title: String, answer: Resolution?) {
-        val before = _state.value as? ImportState.Choosing ?: return
-        val answers = if (answer == null) before.answers - title else before.answers + (title to answer)
-        val checking = before.copy(answers = answers, checking = true, problem = null)
-        if (!_state.compareAndSet(before, checking)) return
-        scope.launch { _state.compareAndSet(checking, checked(checking)) }
+        while (true) {
+            val before = _state.value as? ImportState.Choosing ?: return
+            val answers = if (answer == null) before.answers - title else before.answers + (title to answer)
+            val checking = before.copy(answers = answers, checking = true, problem = null)
+            // Another answer or its preview can come in between. This one is then added to that.
+            if (!_state.compareAndSet(before, checking)) continue
+            scope.launch { _state.compareAndSet(checking, checked(checking)) }
+            return
+        }
     }
 
     private suspend fun checked(asked: ImportState.Choosing): ImportState = try {
-        asked.copy(preview = preview(asked.text, asked.zone, asked.answers), checking = false)
+        asked.copy(preview = preview(asked.text, asked.zone, asked.answers), checking = false, checked = asked.answers)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         onError(e)
-        ImportState.Idle(NOT_CHECKED)
+        asked.takenBack()
+    } catch (_: OutOfMemoryError) {
+        asked.takenBack()
     }
+
+    /** Back to what the preview shows, so that nothing unchecked is imported. */
+    private fun ImportState.Choosing.takenBack() =
+        copy(answers = checked, checking = false, problem = "Your last answer could not be checked. Please give it again.")
 
     /** Only from [ImportState.Choosing], so that the second tap of a double tap finds nothing to start. */
     fun import() {
@@ -118,16 +148,18 @@ class HevyImportSession(
             } catch (e: Exception) {
                 // True whatever has failed: the importer reads first, then writes in one transaction.
                 onError(e)
-                chosen.copy(problem = "Could not import. Nothing was changed.")
+                chosen.copy(problem = NOT_IMPORTED)
+            } catch (_: OutOfMemoryError) {
+                chosen.copy(problem = NOT_IMPORTED)
             }
         }
     }
 
-    /** Forgets the file and the result, unless an import is running. */
-    fun leave() = _state.update { it as? ImportState.Importing ?: ImportState.Idle() }
+    /** Forgets a result or a problem that has been read. */
+    fun leave() = _state.update { if (it is ImportState.Done || it is ImportState.Idle) ImportState.Idle() else it }
 
     private companion object {
-        const val NOT_CHECKED = "This file could not be checked."
+        const val NOT_IMPORTED = "Could not import. Nothing was changed."
     }
 }
 

@@ -4,7 +4,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class MeasurementTextTest {
@@ -39,11 +38,37 @@ class MeasurementTextTest {
     }
 
     @Test
-    fun storedKindsCanBeEnteredTooIfTheirUnitIsKnown() {
-        val kinds = enterableMetrics(listOf("lean_mass_kg", "steps", BODYWEIGHT))
+    fun withNothingStoredTheUsualKindsCanBeEntered() {
+        val kinds = enterableMetrics(emptyList())
         assertEquals(BODYWEIGHT, kinds.first())
-        assertEquals("lean_mass_kg", kinds.last())
-        assertEquals(kinds.distinct(), kinds)
-        assertFalse("steps" in kinds)
+        assertEquals(13, kinds.size)
+    }
+
+    @Test
+    fun storedKindsComeFirstAndBodyweightBeforeThem() {
+        val kinds = enterableMetrics(listOf("steps", "lean_mass_kg", BODYWEIGHT))
+        assertEquals(listOf(BODYWEIGHT, "lean_mass_kg", "steps", "fat_percent"), kinds.take(4))
+        assertEquals(15, kinds.size)
+    }
+
+    /** Else one kind would become two series. */
+    @Test
+    fun aUsualKindIsNotOfferedBesideAStoredOneOfTheSameName() {
+        val kinds = enterableMetrics(listOf("waist", "neck_in", "weight_lbs"))
+        assertEquals(listOf("weight_lbs", "neck_in", "waist"), kinds.take(3))
+        assertEquals(13, kinds.size)
+        assertEquals(emptyList<String>(), listOf(BODYWEIGHT, "neck_cm", "waist_cm").filter { it in kinds })
+    }
+
+    @Test
+    fun kindsOfOneNameShowTheirUnit() {
+        val kinds = listOf("waist_cm", "waist_in", "hips_cm", "neck", "neck_cm")
+        assertEquals(listOf("Waist cm", "Waist in", "Hips", "Neck", "Neck cm"), kinds.map(metricLabels(kinds)::getValue))
+    }
+
+    @Test
+    fun theKeypadShowsTheUnitOfEveryKind() {
+        val kinds = listOf(BODYWEIGHT, "weight_lbs", "waist_cm", "waist_in", "fat_percent", "steps")
+        assertEquals(listOf("kg", "lb", "cm", "in", "%", ""), kinds.map { keypadFor(it).unit })
     }
 }

@@ -66,7 +66,9 @@ open class AppContainer(
 
     val hevyImporter by lazy { HevyImporter(database, workoutWrites) { hevyAliases } }
     val hevyImport by lazy {
-        HevyImportSession(applicationScope, hevyImporter::preview, hevyImporter::import) { Log.e("ReelReps", "Could not import", it) }
+        HevyImportSession(applicationScope, hevyImporter::preview, hevyImporter::import, prepare = librarySeeder::seed) {
+            Log.e("ReelReps", "Could not import", it)
+        }
     }
     val backupManager by lazy { BackupManager(database, workoutWrites, System::currentTimeMillis) }
     val workoutExporter by lazy { WorkoutExporter(workouts) { hevyAliases } }

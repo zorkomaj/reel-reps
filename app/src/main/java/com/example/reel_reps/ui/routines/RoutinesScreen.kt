@@ -14,6 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -35,7 +37,6 @@ import com.example.reel_reps.ui.pixel.PixelText
 import com.example.reel_reps.ui.pixel.PixelTextField
 import com.example.reel_reps.ui.pixel.PixelType
 import com.example.reel_reps.ui.pixel.artColumn
-import com.example.reel_reps.ui.pixel.typedIntoFirst
 import com.example.reel_reps.ui.shell.SubPageList
 
 private enum class Ask { WHAT, NAME, DELETE }
@@ -151,6 +152,7 @@ private fun NoRoutines() = PixelPanel(onPage) {
 @Composable
 private fun RenameDialog(name: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
     val typed = remember { TextFieldState(name) }
+    val nameField = remember { FocusRequester() }
     var refused by remember { mutableStateOf(false) }
     val problem = if (refused && typed.text.isBlank()) "Give it a name." else null
     PixelForm(
@@ -158,9 +160,10 @@ private fun RenameDialog(name: String, onDismiss: () -> Unit, onRename: (String)
         confirmText = "Rename",
         onConfirm = { if (typed.text.isBlank()) refused = true else onRename(typed.text.toString()) },
         onDismiss = onDismiss,
+        typedIntoFirst = nameField,
     ) {
         FormLabel("Name")
-        PixelTextField(typed, "Name", RoutineRepository.MAX_NAME_LENGTH, Modifier.typedIntoFirst(), problem = problem)
+        PixelTextField(typed, "Name", RoutineRepository.MAX_NAME_LENGTH, Modifier.focusRequester(nameField), problem = problem)
         FormProblem(problem)
     }
 }

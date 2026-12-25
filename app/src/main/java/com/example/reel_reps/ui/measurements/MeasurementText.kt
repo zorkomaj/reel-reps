@@ -27,21 +27,43 @@ internal fun metricLabel(metric: String): String = when (val name = metric.remov
     else -> name.replace('_', ' ').trim().replaceFirstChar { it.uppercase() }.ifEmpty { "(no name)" }
 }
 
+/** What to call each of [kinds] where they stand side by side. */
+internal fun metricLabels(kinds: Collection<String>): Map<String, String> {
+    val used = kinds.groupingBy(::metricLabel).eachCount()
+    return kinds.associateWith { kind ->
+        val label = metricLabel(kind)
+        if (used.getValue(label) == 1) label else listOfNotNull(label, UNITS[suffixOf(kind)]).joinToString(" ")
+    }
+}
+
 /** `80.5 kg`. A column without a known unit has none. */
 internal fun valueText(metric: String, value: Double): String =
     listOfNotNull(NumberEntry.formatKg(value), UNITS[suffixOf(metric)]).joinToString(" ")
 
-/** Null for a kind whose unit the keypad does not know. */
-internal fun keypadFor(metric: String): KeypadMode? = when (suffixOf(metric)) {
+internal fun keypadFor(metric: String): KeypadMode = when (suffixOf(metric)) {
     "_kg" -> KeypadMode.BodyKg
     "_cm" -> KeypadMode.Cm
     "_percent" -> KeypadMode.Percent
-    else -> null
+    "_lbs" -> KeypadMode.Lb
+    "_in" -> KeypadMode.Inch
+    else -> KeypadMode.NoUnit
 }
 
-/** What can be added by hand: the usual kinds, then others that are [stored] already. */
-internal fun enterableMetrics(stored: Collection<String>): List<String> =
-    (KNOWN + stored.sorted()).distinct().filter { keypadFor(it) != null }
+/** [stored] kinds in the order they are shown in, each once. */
+internal fun kindsOf(stored: Collection<String>): List<String> =
+    stored.distinct().sortedWith(compareBy({ !isBodyweight(it) }, ::metricLabel, { it }))
+
+internal fun isBodyweight(metric: String): Boolean = metricLabel(metric) == metricLabel(BODYWEIGHT)
+
+/**
+ * What can be added by hand: the [stored] kinds, then the usual ones. The names of the usual ones are
+ * a guess at Hevy's. Where a stored kind reads the same, only that one is offered: it is the same thing.
+ */
+internal fun enterableMetrics(stored: Collection<String>): List<String> {
+    val kinds = kindsOf(stored)
+    val taken = kinds.map { metricLabel(it).lowercase() }.toSet()
+    return kinds + KNOWN.filter { metricLabel(it).lowercase() !in taken }
+}
 
 /**
  * A measurement of today was made [now], to the minute like Hevy's. For another day only the date

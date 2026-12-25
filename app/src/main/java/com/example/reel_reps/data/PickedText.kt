@@ -36,16 +36,23 @@ suspend fun ContentResolver.readPickedText(uri: Uri): String = withContext(Dispa
 }
 
 /** Counts what it reads, because the size that a provider gives for a file may be missing or wrong. */
-internal fun InputStream.readPickedText(maxBytes: Int = MAX_PICKED_BYTES): String {
+internal fun InputStream.readPickedText(maxBytes: Int = MAX_PICKED_BYTES): String = try {
     val bytes = readNBytes(maxBytes + 1)
     if (bytes.isEmpty()) throw UnreadableFileException("This file is empty.")
-    if (bytes.size > maxBytes) throw UnreadableFileException("This file is too large to be a Hevy export.")
-    return try {
-        // Unlike decodeToString(), this does not put a sign of its own in place of what it cannot read.
-        Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-    } catch (_: CharacterCodingException) {
-        throw UnreadableFileException("This is not a text file.")
-    }
+    if (bytes.size > maxBytes) throw UnreadableFileException(TOO_LARGE)
+    if (bytes.isUtf16()) throw UnreadableFileException("This file is text in UTF-16. Only UTF-8 can be read.")
+    // Unlike decodeToString(), this does not put a sign of its own in place of what it cannot read.
+    Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+} catch (_: CharacterCodingException) {
+    throw UnreadableFileException("This is not a text file.")
+} catch (_: OutOfMemoryError) {
+    throw UnreadableFileException(TOO_LARGE)
 }
+
+/** By the mark that such a file begins with. */
+private fun ByteArray.isUtf16(): Boolean =
+    size >= 2 && (this[0].toInt() and 0xff shl 8 or (this[1].toInt() and 0xff)).let { it == 0xfeff || it == 0xfffe }
+
+internal const val TOO_LARGE = "This file is too large to be a Hevy export."
 
 private const val NOT_OPENED = "This file could not be opened."

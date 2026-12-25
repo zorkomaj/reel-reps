@@ -12,10 +12,19 @@ import java.io.IOException
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,7 +38,9 @@ private val CUSTOM = Resolution.CreateCustom(MuscleGroup.CORE, SetKind.TIMED)
 class HevyImportSessionTest {
     private val asked = mutableListOf<Map<String, Resolution>>()
     private val imported = mutableListOf<Triple<String, ZoneId, Map<String, Resolution>>>()
-    private var previewFails: Exception? = null
+    private val unknown = mutableListOf("Toss", "Haul")
+    private var prepare: suspend () -> Unit = {}
+    private var previewFails: Throwable? = null
     private var importFails: Exception? = null
     private var workouts = 2
     private var here = 0
@@ -46,7 +57,7 @@ class HevyImportSessionTest {
                 workouts = workouts,
                 sets = 9,
                 alreadyImported = here,
-                unmatchedTitles = listOf("Toss", "Haul") - answers.keys,
+                unmatchedTitles = unknown - answers.keys,
                 matches = listOf(TitleMatch("rope climb", "climb", "Rope Climb", SetKind.WEIGHT_REPS, MatchSource.NAME)),
             )
         },
@@ -57,6 +68,7 @@ class HevyImportSessionTest {
             ImportResult(2, 9, 0)
         },
         zone = { ZoneOffset.UTC },
+        prepare = { prepare() },
     )
 
     private fun HevyImportSession.choosing() = state.value as Choosing
@@ -129,6 +141,7 @@ class HevyImportSessionTest {
         session.import()
         runCurrent()
         session.leave()
+        session.refuse("no picker")
         session.open { "another file" }
         session.answer("Toss", null)
         runCurrent()
@@ -142,14 +155,113 @@ class HevyImportSessionTest {
     }
 
     @Test
-    fun leavingForgetsTheFile() = runTest {
-        val session = answered()
-        session.leave()
-        assertEquals(Idle(), session.state.value)
+    fun leavingKeepsTheFileAndTheAnswers() = runTest {
+        val session = session()
         session.open { "file" }
         session.leave()
         runCurrent()
+        session.answer("Toss", ROW)
+        session.leave()
+        runCurrent()
+        assertEquals(mapOf("Toss" to ROW), session.choosing().answers)
+        assertEquals(listOf("Haul"), session.choosing().preview.unmatchedTitles)
+        session.open { "another file" }
+        runCurrent()
+        assertEquals("another file" to emptyMap<String, Resolution>(), session.choosing().run { text to answers })
+    }
+
+    @Test
+    fun aProblemIsForgottenWhenThePageIsLeft() = runTest {
+        val session = session()
+        session.refuse("no picker")
+        runCurrent()
+        assertEquals(Idle("no picker"), session.state.value)
+        session.leave()
         assertEquals(Idle(), session.state.value)
+    }
+
+    @Test
+    fun aPickerThatDoesNotOpenKeepsTheAnswers() = runTest {
+        val session = answered()
+        session.refuse("no picker")
+        runCurrent()
+        assertEquals("no picker", session.choosing().problem)
+        assertEquals(setOf("Toss", "Haul"), session.choosing().answers.keys)
+        assertTrue(session.choosing().canImport)
+    }
+
+    @Test
+    fun noAnswerIsDroppedWhenManyComeAtOnce() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val session = HevyImportSession(
+            scope,
+            preview = { _, _, answers -> ImportPreview(1, 1, 0, if (answers.isEmpty()) listOf("Toss") else emptyList()) },
+            import = { _, _, _ -> error("not asked for") },
+        )
+        session.open { "file" }
+        session.state.first { it is Choosing }
+        (1..4).map { by -> launch(Dispatchers.Default) { repeat(500) { session.answer("$by $it", ROW) } } }.joinAll()
+        assertEquals(2_000, session.choosing().answers.size)
+        withTimeout(10_000) { session.state.first { it is Choosing && !it.checking } }
+        scope.cancel()
+    }
+
+    @Test
+    fun anAnswerThatCannotBeCheckedIsTakenBackAndTheOthersStay() = runTest {
+        val session = session()
+        session.open { "file" }
+        runCurrent()
+        session.answer("Toss", ROW)
+        runCurrent()
+        for (problem in listOf(IllegalStateException("database"), OutOfMemoryError())) {
+            previewFails = problem
+            session.answer("Haul", CUSTOM)
+            runCurrent()
+            assertEquals(mapOf("Toss" to ROW), session.choosing().answers)
+            assertEquals(listOf("Haul"), session.choosing().preview.unmatchedTitles)
+            assertEquals("Your last answer could not be checked. Please give it again.", session.choosing().problem)
+            assertFalse(session.choosing().checking)
+        }
+        previewFails = null
+        session.answer("Haul", CUSTOM)
+        runCurrent()
+        assertEquals(null, session.choosing().problem)
+        assertTrue(session.choosing().canImport)
+    }
+
+    /** An exercise can be renamed or archived between two previews. */
+    @Test
+    fun aTitleThatIsUnknownOnlyLaterIsOpenToo() = runTest {
+        val session = session()
+        session.open { "file" }
+        runCurrent()
+        unknown += "rope climb"
+        session.answer("Toss", ROW)
+        runCurrent()
+        assertEquals(listOf("Toss", "Haul", "rope climb"), session.choosing().openTitles)
+    }
+
+    @Test
+    fun theLibraryIsFilledBeforeTheFirstPreview() = runTest {
+        val filled = CompletableDeferred<Unit>()
+        prepare = { filled.await() }
+        val session = session()
+        session.open { "file" }
+        runCurrent()
+        assertEquals(0, asked.size)
+        filled.complete(Unit)
+        runCurrent()
+        assertEquals(1, asked.size)
+        assertTrue(session.state.value is Choosing)
+    }
+
+    @Test
+    fun aFileThatNeedsTooMuchMemoryIsTooLarge() = runTest {
+        previewFails = OutOfMemoryError()
+        val session = session()
+        session.open { "file" }
+        runCurrent()
+        assertEquals(Idle("This file is too large to be a Hevy export."), session.state.value)
     }
 
     @Test

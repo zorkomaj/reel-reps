@@ -150,7 +150,10 @@ object HevyCsv {
     private val KNOWN_TYPES = setOf("normal", "warmup")
 }
 
-internal class CsvTable(val header: List<String>, val rows: List<CsvRow>) {
+/** The rows are read when they are first asked for, so that a missing column is found before a bad row. */
+internal class CsvTable(val header: List<String>, unread: Sequence<CsvRow>) {
+    val rows: List<CsvRow> by lazy { unread.toList() }
+
     fun column(name: String): Int = columnOrNull(name) ?: throw HevyCsvException("missing column: $name")
 
     fun columnOrNull(name: String): Int? = header.indexOf(name).takeIf { it >= 0 }
@@ -223,7 +226,6 @@ internal fun readCsv(text: String): CsvTable {
     val header = reader.nextRecord()?.fields.orEmpty()
     val rows = generateSequence { reader.nextRecord() }
         .onEach { if (it.fields.size < header.size) it.fail("expected ${header.size} fields but found ${it.fields.size}") }
-        .toList()
     return CsvTable(header, rows)
 }
 

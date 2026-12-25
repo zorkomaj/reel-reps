@@ -111,6 +111,30 @@ class MeasurementsTest : PageTest() {
     }
 
     @Test
+    fun aValueAddedByHandJoinsTheStoredKind() {
+        store("waist", 84.0, today.minusDays(1))
+        store("weight_lbs", 176.0, today.minusDays(1))
+        store("neck_cm", 36.0, today.minusDays(1))
+        store("neck_in", 14.0, today.minusDays(1))
+        showMeasurements()
+        waitFor(hasText("Neck cm") and hasClickAction())
+        waitFor(hasText("Neck in") and hasClickAction())
+        tap("+ Add measurement")
+        tap("Value")
+        for (key in listOf("1", "7", "5", "Done")) tap(key)
+        button("Value").assert(hasStateDescription("175 lb"))
+        tap("What was measured")
+        tap("Waist")
+        tap("Choose")
+        tap("Value")
+        for (key in listOf("8", "3", "Done")) tap(key)
+        button("Value").assert(hasStateDescription("83"))
+        tap("Save")
+        waitUntil { stored().size == 5 }
+        assertEquals("waist" to 83.0, stored().maxBy { it.id }.run { metric to value })
+    }
+
+    @Test
     fun deleteRemoves() {
         store(BODYWEIGHT, 81.0, today.minusDays(2))
         store(BODYWEIGHT, 80.0, today.minusDays(1))

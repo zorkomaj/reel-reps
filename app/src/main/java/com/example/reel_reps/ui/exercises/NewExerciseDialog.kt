@@ -14,6 +14,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
@@ -22,7 +24,6 @@ import com.example.reel_reps.ui.pixel.FormLabel
 import com.example.reel_reps.ui.pixel.FormProblem
 import com.example.reel_reps.ui.pixel.PixelForm
 import com.example.reel_reps.ui.pixel.PixelTextField
-import com.example.reel_reps.ui.pixel.typedIntoFirst
 
 /**
  * Asks for all an exercise needs. What is missing or wrong is said when Create is tapped, and
@@ -37,6 +38,7 @@ fun NewExerciseDialog(
     onDismiss: () -> Unit,
 ) {
     val name = remember { TextFieldState(initialName) }
+    val nameField = remember { FocusRequester() }
     var group by remember { mutableStateOf(initialGroup) }
     var kind by remember { mutableStateOf(SetKind.WEIGHT_REPS) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -50,9 +52,9 @@ fun NewExerciseDialog(
         if (problem == null && chosen != null) onCreate(name.text.toString(), chosen, kind)
     }
 
-    PixelForm("New exercise", "Create", ::create, onDismiss) {
+    PixelForm("New exercise", "Create", ::create, onDismiss, typedIntoFirst = nameField) {
         FormLabel("Name")
-        PixelTextField(name, "Name", MAX_EXERCISE_NAME_LENGTH, Modifier.typedIntoFirst(), problem = problem)
+        PixelTextField(name, "Name", MAX_EXERCISE_NAME_LENGTH, Modifier.focusRequester(nameField), problem = problem)
         FormProblem(problem)
         FormLabel("Muscle group")
         Choices(MuscleGroup.entries, perRow = 3, group, { it.label }) {

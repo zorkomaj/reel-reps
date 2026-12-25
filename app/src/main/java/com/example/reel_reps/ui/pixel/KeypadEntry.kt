@@ -11,7 +11,10 @@ enum class KeypadMode(val unit: String, val step: Double, val hasDecimals: Boole
     // Measurements of the body.
     BodyKg("kg", 0.1, hasDecimals = true),
     Cm("cm", 0.5, hasDecimals = true),
-    Percent("%", 0.1, hasDecimals = true);
+    Percent("%", 0.1, hasDecimals = true),
+    Lb("lb", 0.1, hasDecimals = true),
+    Inch("in", 0.25, hasDecimals = true),
+    NoUnit("", 1.0, hasDecimals = true);
 
     /** Null if [text] is not a value of this kind. */
     fun parse(text: String): Double? =

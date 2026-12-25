@@ -94,6 +94,7 @@ fun ImportScreen(vm: ImportViewModel, stripe: AwningStripe, onPickExercise: () -
                         onNew = { asked = it to Ask.NEW },
                         onChange = { asked = it to Ask.WHAT },
                         onImport = vm::import,
+                        onPickFile = pickFile,
                     )
                 }
             }
@@ -161,9 +162,10 @@ private fun LazyListScope.choosing(
     onNew: (String) -> Unit,
     onChange: (String) -> Unit,
     onImport: () -> Unit,
+    onPickFile: () -> Unit,
 ) {
     val preview = now.preview
-    val open = now.first.unmatchedTitles
+    val open = now.openTitles
     val matches = preview.matches.associateBy { it.title }
     if (now.problem != null) item(key = "problem") { PixelPanel(onPage) { ProblemLine(now.problem) } }
     item(key = "file") {
@@ -184,6 +186,7 @@ private fun LazyListScope.choosing(
         )
     }
     item(key = "import") { ImportButton(now, onImport) }
+    item(key = "another") { PixelButton("Pick another file", onPickFile, onPage) }
     val known = preview.matches.filter { it.title !in open }
     if (known.isNotEmpty()) item(key = "known") { Section("Found in your exercises. Tap one to change it.") }
     items(known, key = { "known ${it.title}" }, contentType = { "known" }) { match ->

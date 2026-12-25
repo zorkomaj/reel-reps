@@ -200,6 +200,11 @@ class HevyCsvTest {
         assertEquals("missing column: reps", messageFor(header.replace(""""reps",""", "")))
     }
 
+    /** A file that is something else should be called that, whatever its rows look like. */
+    @Test fun aMissingColumnIsFoundBeforeTheRowsAreRead() {
+        assertEquals("missing column: title", messageFor("name,age\nx\n\"never closed"))
+    }
+
     @Test fun badDateThrowsWithLineNumber() {
         assertEquals(
             """line 3: cannot read date "32 Foo 2026, 10:00"""",

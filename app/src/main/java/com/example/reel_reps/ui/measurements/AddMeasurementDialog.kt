@@ -41,21 +41,22 @@ internal fun AddMeasurementDialog(
     onSave: (metric: String, value: Double, date: LocalDate) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var metric by remember { mutableStateOf(BODYWEIGHT) }
+    val labels = remember(kinds) { metricLabels(kinds) }
+    var metric by remember { mutableStateOf(kinds.first(::isBodyweight)) }
     var value by remember { mutableStateOf<Double?>(null) }
     var date by remember { mutableStateOf(today) }
     var part by remember { mutableStateOf<Part?>(null) }
     var valueMissing by remember { mutableStateOf(false) }
     val close = { part = null }
     when (part) {
-        Part.KIND -> KindForm(kinds, metric, onDismiss = close) {
+        Part.KIND -> KindForm(kinds, labels::getValue, metric, onDismiss = close) {
             // Kilograms are no centimetres.
             if (it != metric) value = null
             metric = it
             close()
         }
         Part.VALUE -> Keypad(
-            mode = checkNotNull(keypadFor(metric)),
+            mode = keypadFor(metric),
             initial = NumberEntry.formatKg(value ?: lastValue(metric) ?: 0.0),
             onDone = {
                 value = NumberEntry.parseKg(it)
@@ -76,7 +77,7 @@ internal fun AddMeasurementDialog(
             onDismiss = onDismiss,
         ) {
             FormLabel("What was measured")
-            FormBox("What was measured", metricLabel(metric)) { part = Part.KIND }
+            FormBox("What was measured", labels.getValue(metric)) { part = Part.KIND }
             FormLabel("Value")
             FormBox("Value", value?.let { valueText(metric, it) } ?: "Tap to enter") { part = Part.VALUE }
             FormProblem(if (valueMissing) "Enter a value." else null)
@@ -87,11 +88,17 @@ internal fun AddMeasurementDialog(
 }
 
 @Composable
-private fun KindForm(kinds: List<String>, chosen: String, onDismiss: () -> Unit, onChoose: (String) -> Unit) {
+private fun KindForm(
+    kinds: List<String>,
+    label: (String) -> String,
+    chosen: String,
+    onDismiss: () -> Unit,
+    onChoose: (String) -> Unit,
+) {
     var kind by remember { mutableStateOf(chosen) }
     PixelForm("What was measured", "Choose", { onChoose(kind) }, onDismiss) {
-        FormLabel("In kilograms, percent or centimetres")
-        Choices(kinds, perRow = 2, kind, ::metricLabel) { kind = it }
+        FormLabel("The value has the unit of its kind")
+        Choices(kinds, perRow = 2, kind, label) { kind = it }
     }
 }
 

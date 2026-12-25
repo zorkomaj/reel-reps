@@ -33,6 +33,9 @@ class ImportScreenTest : PageTest() {
 
     @Before
     fun fillLibrary() = runBlocking {
+        // The page fills the library before it reads a file. This has only the two exercises below.
+        container.librarySeeder.seed()
+        container.database.openHelper.writableDatabase.execSQL("DELETE FROM exercise")
         row = container.exercises.createCustom("Cable Row", MuscleGroup.BACK, SetKind.WEIGHT_REPS)
         container.exercises.createCustom("Plank", MuscleGroup.CORE, SetKind.TIMED)
         Unit
@@ -119,6 +122,44 @@ class ImportScreenTest : PageTest() {
         reach("Done")
         tap("Done")
         waitForSign("Back room")
+    }
+
+    @Test
+    fun theAnswersAreStillThereWhenThePageIsOpenedAgain() {
+        showImport()
+        pick(twoUnknown)
+        reach("Kettle Toss")
+        scrollTo(hasContentDescription("New exercise for Kettle Toss"))
+        tap("New exercise for Kettle Toss")
+        tap("Core")
+        tap("Use")
+        reach("Becomes a new exercise · weight and reps")
+        goBack()
+        waitForSign("Back room")
+        tap("Import from Hevy")
+        waitForSign("Import from Hevy")
+        reach("Becomes a new exercise · weight and reps")
+        reach("1 title still needs an answer.")
+
+        reach("Pick another file")
+        assertAtLeast48dp(button("Pick another file"))
+        picker.picked = null
+        tap("Pick another file")
+        reach("1 title still needs an answer.")
+        picker.pick(csv(line("cable row")))
+        reach("Pick another file")
+        tap("Pick another file")
+        reach("1 workout, 1 set.")
+        reach("Becomes Cable Row · weight and reps")
+        assertEquals(0, count(hasText("Kettle Toss")))
+    }
+
+    @Test
+    fun aFilePickedBeforeTheLibraryIsFilledFindsItsExercises() {
+        container.database.openHelper.writableDatabase.execSQL("DELETE FROM meta")
+        showImport()
+        pick(csv(line("Ab Roller")))
+        reach("Becomes Ab Roller · bodyweight reps")
     }
 
     @Test

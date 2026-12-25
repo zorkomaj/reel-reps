@@ -12,6 +12,7 @@ import com.example.reel_reps.AppContainer
 import com.example.reel_reps.core.hevy.HevyCsvException
 import com.example.reel_reps.data.MeasurementRepository
 import com.example.reel_reps.data.MeasurementsImportResult
+import com.example.reel_reps.data.TOO_LARGE
 import com.example.reel_reps.data.UnreadableFileException
 import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.MeasurementEntity
@@ -87,6 +88,8 @@ class MeasurementsViewModel(
                 // True: all values are written in one transaction.
                 Log.e("ReelReps", "Could not import measurements", e)
                 MeasurementsImport.Refused("Could not import. Nothing was changed.")
+            } catch (_: OutOfMemoryError) {
+                MeasurementsImport.Refused(TOO_LARGE)
             }
         }
     }

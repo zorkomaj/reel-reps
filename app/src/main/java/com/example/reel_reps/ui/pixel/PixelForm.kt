@@ -17,12 +17,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -33,7 +31,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * A dialog to fill in, in the middle of what the system keyboard leaves free. If that is too low, it
- * scrolls. System back and Cancel mean [onDismiss]; touches beside the plate do nothing.
+ * scrolls. System back and Cancel mean [onDismiss]; touches beside the plate do nothing. A field with
+ * [typedIntoFirst] as its focus requester has the focus when the form opens.
  */
 @Composable
 fun PixelForm(
@@ -41,9 +40,16 @@ fun PixelForm(
     confirmText: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    typedIntoFirst: FocusRequester? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) = PixelOverlay {
-    ClearFocusBehind()
+    if (typedIntoFirst == null) {
+        ClearFocusBehind()
+    } else {
+        // This takes it from the field behind as well. Were it cleared before, the keyboard would be
+        // told to stop and to start again.
+        LaunchedEffect(typedIntoFirst) { typedIntoFirst.requestFocus() }
+    }
     OverlayGround(title, onBack = onDismiss, contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(vertical = 12.dp), Alignment.Center) {
             PixelPanel(Modifier.width(372.dp)) {
@@ -106,12 +112,4 @@ internal fun ClearFocusBehind() {
         focus.clearFocus()
         onDispose {}
     }
-}
-
-/** For the field of a [PixelForm] that is typed into first. It has the focus when the form opens. */
-@Composable
-fun Modifier.typedIntoFirst(): Modifier {
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(focus) { focus.requestFocus() }
-    return focusRequester(focus)
 }

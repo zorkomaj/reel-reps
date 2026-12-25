@@ -56,7 +56,8 @@ fun MeasurementsScreen(vm: MeasurementsViewModel, stripe: AwningStripe, onBack: 
 
     SubPageFrame("Measurements", stripe, onBack) {
         val stored = all ?: return@SubPageFrame
-        val kinds = remember(stored) { stored.map { it.metric }.distinct().sortedWith(compareBy({ it != BODYWEIGHT }, ::metricLabel)) }
+        val kinds = remember(stored) { kindsOf(stored.map { it.metric }) }
+        val labels = remember(kinds) { metricLabels(kinds) }
         // The last value of a kind can be deleted while the kind is chosen.
         val kind = chosen?.takeIf { it in kinds }
         val shown = remember(stored, kind) { if (kind == null) stored else stored.filter { it.metric == kind } }
@@ -81,7 +82,7 @@ fun MeasurementsScreen(vm: MeasurementsViewModel, stripe: AwningStripe, onBack: 
             }
             if (kinds.size > 1) {
                 item(key = "kinds") {
-                    FilterStrip(listOf(null to "All") + kinds.map { it to metricLabel(it) }, kind, { chosen = it })
+                    FilterStrip(listOf(null to "All") + kinds.map { it to labels.getValue(it) }, kind, { chosen = it })
                 }
             }
             items(shown, key = { it.id }, contentType = { "measurement" }) { row ->

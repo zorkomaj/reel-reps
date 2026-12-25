@@ -1,6 +1,8 @@
 package com.example.reel_reps.ui
 
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -14,9 +16,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.data.DAY_MS
@@ -248,6 +253,7 @@ class ExercisePickerTest : PageTest() {
         field("Search exercises").assertIsNotFocused().assert(hasText("bench"))
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test
     fun aNewExercisesNameIsWhatTheKeyboardTypes() {
         showLibrary()
@@ -256,7 +262,8 @@ class ExercisePickerTest : PageTest() {
         waitFor(hasText("Nothing called \"Zercher\"."))
         tap("+ New exercise")
         compose.waitForIdle()
-        typeOnKeyboard("s")
+        // To whatever has the focus, and past the keyboard app, which may still be starting.
+        compose.onRoot().performKeyInput { pressKey(Key.S) }
         field("Name").assertIsFocused().assert(hasText("Zerchers"))
         tap("Cancel")
         field("Search exercises").assertIsNotFocused().assert(hasText("Zercher"))
