@@ -26,7 +26,7 @@ class RevealHold {
 /** Without an [AppShell] around it, a screen holds back nothing. */
 val LocalRevealHold = staticCompositionLocalOf { RevealHold() }
 
-/** Makes reveals wait for as long as this stays composed. Put it beside an open dialog. */
+/** Makes reveals wait for as long as this stays composed. Every overlay of the kit does so by itself. */
 @Composable
 fun HoldReveals() {
     val hold = LocalRevealHold.current

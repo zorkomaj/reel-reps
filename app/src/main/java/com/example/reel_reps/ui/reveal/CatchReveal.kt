@@ -79,7 +79,7 @@ fun CatchReveal(container: AppContainer) {
     if (LocalRevealHold.current.held) return
     key(fish.catch.id) {
         val played = rememberPlayed(RevealTimeline.END_MS)
-        PixelOverlay { CatchPanel(fish, played, onClose = { vm.close(listOf(fish)) }) }
+        PixelOverlay(holdsReveals = false) { CatchPanel(fish, played, onClose = { vm.close(listOf(fish)) }) }
     }
 }
 

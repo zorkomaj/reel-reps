@@ -119,9 +119,10 @@ fun AppShell(
         }
         CatchReveal(container)
         SeaHaul(container)
+        // In here as well, because they hold back reveals.
+        RestoringPlate(container.backupJobs.state)
+        SetAsideNotice(container)
     }
-    RestoringPlate(container.backupJobs.state)
-    SetAsideNotice(container)
 
     var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {

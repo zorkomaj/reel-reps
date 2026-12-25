@@ -70,7 +70,7 @@ fun SeaHaul(container: AppContainer) {
     val fish = (next as? Reveal.OfHaul)?.fish ?: return
     if (LocalRevealHold.current.held) return
     val played = rememberPlayed(END_MS)
-    PixelOverlay { HaulPanel(fish, played, onClose = { vm.close(fish) }) }
+    PixelOverlay(holdsReveals = false) { HaulPanel(fish, played, onClose = { vm.close(fish) }) }
 }
 
 @Composable

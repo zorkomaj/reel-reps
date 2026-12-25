@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.reel_reps.ui.shell.HoldReveals
 
 /**
  * How long a question takes no taps after it has come up, nor the screen behind an overlay after that
@@ -75,9 +76,14 @@ fun PixelOverlayHost(content: @Composable () -> Unit) {
     }
 }
 
-/** Draws [content] over the whole window for as long as this stays composed. */
+/**
+ * Draws [content] over the whole window for as long as this stays composed. No reveal comes up
+ * over it, unless this is one itself and [holdsReveals] is false.
+ */
 @Composable
-internal fun PixelOverlay(content: @Composable () -> Unit) {
+internal fun PixelOverlay(holdsReveals: Boolean = true, content: @Composable () -> Unit) {
+    // Not within the content: that is composed by the host, outside of the shell and its hold.
+    if (holdsReveals) HoldReveals()
     val overlays = LocalOverlays.current
     val current = rememberUpdatedState(content)
     DisposableEffect(overlays) {
