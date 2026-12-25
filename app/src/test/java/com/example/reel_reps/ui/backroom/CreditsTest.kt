@@ -63,11 +63,11 @@ class CreditsTest {
     @Test
     fun theNoticeSaysTheSame() {
         val notice = File("../NOTICE").readText().replace(Regex("\\s+"), " ")
-        for (text in fishBaseCredit + otherSources) assertTrue(text, text in notice)
+        for (text in fishBaseCredit + OTHER_SOURCES_INTRO + otherSources) assertTrue(text, text in notice)
     }
 
     @Test
     fun theFontsHaveEveryCharacter() {
-        for (text in fishBaseCredit + otherSources) assertEquals(text, jerseyText(text))
+        for (text in fishBaseCredit + OTHER_SOURCES_INTRO + otherSources) assertEquals(text, jerseyText(text))
     }
 }

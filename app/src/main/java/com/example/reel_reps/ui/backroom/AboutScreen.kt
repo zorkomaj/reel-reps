@@ -43,7 +43,7 @@ fun AboutScreen(stripe: AwningStripe, onBack: () -> Unit) {
         item {
             Plate("Animal facts") {
                 fishBaseCredit.forEach { Paragraph(it) }
-                Paragraph("Facts on the animals that are not fish, and some on fish, come from:")
+                Paragraph(OTHER_SOURCES_INTRO)
                 otherSources.forEach { Paragraph(it) }
             }
         }

@@ -7,6 +7,9 @@ internal val fishBaseCredit = listOf(
     "Some sizes are rounded or estimated from it. The descriptions and the drawings were made for this app.",
 )
 
+/** Stands above [otherSources], here and in `NOTICE`. */
+internal const val OTHER_SOURCES_INTRO = "Facts on the animals that are not fish, and some on fish, come from:"
+
 /** Everyone else the roster's `sources` cite, the most cited first. */
 internal val otherSources = listOf(
     "Animal Diversity Web, University of Michigan",

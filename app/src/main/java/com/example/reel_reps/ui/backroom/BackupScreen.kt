@@ -67,7 +67,7 @@ fun BackupScreen(vm: BackupViewModel, stripe: AwningStripe, onBack: () -> Unit) 
 @Composable
 private fun SavePlate(state: BackupState, noPicker: Boolean, vm: BackupViewModel, onSave: () -> Unit) =
     Plate("Save a backup") {
-        Paragraph("One file with your workouts, fish, routines, own exercises, machine settings and measurements. Keep a copy somewhere else than on this phone.")
+        Paragraph("One file with your workouts, routines, own exercises, exercise settings, measurements, steps, casts, fish and aquarium. Keep a copy somewhere else than on this phone.")
         PlateButton(if (state == BackupState.Saving) "Saving..." else "Save backup", onSave, enabled = !state.isBusy, ButtonVariant.Go)
         when (state) {
             is BackupState.Saved -> {
