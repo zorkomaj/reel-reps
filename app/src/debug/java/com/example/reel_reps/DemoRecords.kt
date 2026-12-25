@@ -15,6 +15,7 @@ private const val MINUTE_MS = 60_000L
 /** Sample finished workouts, for a demo's own container only. */
 internal object DemoRecords {
     const val LAT_PULLDOWN = "rr_lat_pulldown_cable"
+    private const val HEAVY_LEG_PRESS = "rr_horizontal_leg_press_machine"
     private const val SHOULDER_PRESS = "machine_shoulder_military_press"
 
     /** One of the mockup's cards: the estimate after each workout, and the sets of the last one. */
@@ -60,9 +61,16 @@ internal object DemoRecords {
         }
     }
 
-    /** With one more workout on top, which has sets of every kind, a warm-up and notes. */
+    /** With one more workout on top, which has sets of every kind, a warm-up and notes, and an easier one before it. */
     suspend fun sampleAndMixedDay(container: AppContainer) {
         sample(container)
+        val easier = listOf(
+            Exercise("pushups", listOf(SetType.NORMAL to SetPerf(SetKind.BODYWEIGHT_REPS, reps = 18))),
+            Exercise("rr_assisted_dip_machine", listOf(SetType.NORMAL to SetPerf(SetKind.ASSISTED, 30.0, 12))),
+            Exercise("plank", listOf(SetType.NORMAL to SetPerf(SetKind.TIMED, durationSec = 90))),
+            Exercise(HEAVY_LEG_PRESS, listOf(SetType.NORMAL to kg(160.0, 8))),
+        )
+        container.log("Full body", System.currentTimeMillis() - 40L * 24 * 60 * MINUTE_MS, minutes = 48, easier)
         val exercises = listOf(
             Exercise(
                 "machine_bench_press",
@@ -76,8 +84,10 @@ internal object DemoRecords {
                     SetType.NORMAL to SetPerf(SetKind.BODYWEIGHT_REPS, reps = 9),
                 ),
             ),
+            Exercise("pushups", listOf(SetType.NORMAL to SetPerf(SetKind.BODYWEIGHT_REPS, reps = 25))),
             Exercise("rr_assisted_dip_machine", List(2) { SetType.NORMAL to SetPerf(SetKind.ASSISTED, 25.0 - 5 * it, 8) }),
-            Exercise("plank", List(2) { SetType.NORMAL to SetPerf(SetKind.TIMED, durationSec = 60 - 10 * it) }),
+            Exercise("plank", List(2) { SetType.NORMAL to SetPerf(SetKind.TIMED, durationSec = 120 - 10 * it) }),
+            Exercise(HEAVY_LEG_PRESS, listOf(SetType.NORMAL to kg(180.0, 8))),
         )
         val workoutId = container.log("Full body", System.currentTimeMillis() - 5 * MINUTE_MS, minutes = 65, exercises)
         container.workouts.setWorkoutNote(workoutId, "Quiet evening, every machine was free")

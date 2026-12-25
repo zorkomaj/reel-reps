@@ -103,7 +103,7 @@ private fun FactRow(fact: Fact) = Row(
 ) {
     val dim = PixelType.s.copy(color = Pal.brown)
     Column(Modifier.weight(1f)) {
-        PixelText(fact.label, PixelType.s, maxLines = 1)
+        PixelText(fact.label, dim, maxLines = 1)
         PixelText(fact.date, dim, maxLines = 1)
     }
     Column(horizontalAlignment = Alignment.End) {

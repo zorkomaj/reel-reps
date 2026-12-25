@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -49,11 +50,12 @@ class WorkoutDetailViewModel(
     val saving: StateFlow<RoutineSaving> = _saving.asStateFlow()
 
     /** Null until the database has answered, and once the workout is deleted. */
-    val state: StateFlow<WorkoutDetailUiState?> = workouts.observeFinished()
-        .map { all ->
+    val state: StateFlow<WorkoutDetailUiState?> =
+        combine(workouts.observeFinished(), routines.observeAll()) { all, routines ->
             val summary = all.find { it.id == workoutId }
             val workout = summary?.let { workouts.get(workoutId) }
-            if (workout == null) null else workoutDetailUiState(summary, workout, ZoneId.systemDefault())
+            val routineNames = routines.map { it.routine.name }
+            if (workout == null) null else workoutDetailUiState(summary, workout, routineNames, ZoneId.systemDefault())
         }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_AFTER_MS), null)

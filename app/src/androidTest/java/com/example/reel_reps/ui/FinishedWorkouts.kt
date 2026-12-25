@@ -1,24 +1,33 @@
 package com.example.reel_reps.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import com.example.reel_reps.AppContainer
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.data.setsOf
 import com.example.reel_reps.data.targetContext
+import com.example.reel_reps.ui.pixel.Pal
+import com.example.reel_reps.ui.pixel.PixelGrid
 import com.example.reel_reps.ui.pixel.PixelGridProvider
 import com.example.reel_reps.ui.pixel.PixelOverlayHost
 import com.example.reel_reps.ui.shell.AppShell
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 
 typealias ShellRule = AndroidComposeTestRule<*, ComponentActivity>
@@ -81,6 +90,31 @@ fun ShellRule.scrollTo(matcher: SemanticsMatcher) =
 /** A button of the switch or of the filters. */
 fun choice(text: String) = SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and hasText(text) and
     SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+
+/** Looks at the drawn plate with [title]: the arrow in its title bar, and UI spec 2.3 for the whole plate. */
+fun ShellRule.assertGoesDownWhilePressed(title: String, arrow: Color) {
+    val unit = PixelGrid.unitPx(targetContext().resources.displayMetrics.widthPixels)
+    val plate = onNode(button(title))
+    val box = plate.fetchSemanticsNode().boundsInRoot
+    fun titleTop() = onNode(hasText(title) and hasAnyAncestor(hasClickAction()), useUnmergedTree = true)
+        .fetchSemanticsNode().positionInRoot.y
+    // Units from the plate's right edge and from its top or bottom edge, in the middle of an art pixel.
+    fun color(left: Int, fromTop: Int = 0, fromBottom: Int? = null): Color {
+        val y = if (fromBottom == null) box.top + (fromTop + 1) * unit else box.bottom + (fromBottom + 1) * unit
+        return onRoot().captureToImage().toPixelMap()[(box.right - (left - 1) * unit).toInt(), y.toInt()]
+    }
+    val restingTop = titleTop()
+    assertEquals("the arrow's point", arrow, color(left = 12, fromTop = 16))
+    assertEquals("the shadow", Pal.wood, color(left = 40, fromBottom = 4))
+    plate.performTouchInput { down(center) }
+    // A list waits a moment before it takes a touch for a press.
+    waitUntil(5_000) { titleTop() > restingTop }
+    assertEquals(4 * unit, titleTop() - restingTop, 1f)
+    assertEquals("the outline, where the shadow was", Pal.ink, color(left = 40, fromBottom = 4))
+    assertEquals("the arrow's point, 4 lower", arrow, color(left = 12, fromTop = 20))
+    plate.performTouchInput { cancel() }
+    waitUntil(5_000) { titleTop() == restingTop }
+}
 
 fun button(text: String) = hasText(text) and hasClickAction()
 

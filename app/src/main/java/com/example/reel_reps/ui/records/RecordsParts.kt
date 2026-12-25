@@ -82,6 +82,16 @@ internal fun TitleBar(title: String, trailing: @Composable RowScope.() -> Unit =
     trailing()
 }
 
+/** At the end of the title bar of a plate that opens a page. */
+@Composable
+internal fun ForwardArrow(color: Color) {
+    val arrow = remember(color) {
+        val back = PixelIcons.icon(Icon.back, flat = true, mono = color)
+        PixelMap(back.width, back.height, IntArray(back.argb.size) { i -> back[back.width - 1 - i % back.width, i / back.width] })
+    }
+    PixelSprite(arrow, scale = 2)
+}
+
 /** A brown label with a value below it. */
 @Composable
 internal fun Captioned(label: String, value: String, modifier: Modifier = Modifier) = Column(modifier) {
@@ -89,16 +99,19 @@ internal fun Captioned(label: String, value: String, modifier: Modifier = Modifi
     FittingText(listOf(value to PixelType.style(TypeToken.M, 24), value to PixelType.style(TypeToken.S, 24)))
 }
 
-/** The record headline: UI spec 3.8. A long number is set smaller, on the same base line. */
+/** The record headline: UI spec 3.8. The number, and at last its unit, are set smaller until both fit. */
 @Composable
 internal fun Headline(figure: Figure, maxWidth: Int, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
-    val unitStyle = PixelType.style(TypeToken.L, HEADLINE_LINE)
-    val sizes = listOf(TypeToken.XXL, TypeToken.XL, TypeToken.L).map { PixelType.style(it, HEADLINE_LINE) }
+    val sizes = HEADLINE_SIZES.map { (number, unit) ->
+        PixelType.style(number, HEADLINE_LINE) to PixelType.style(unit, HEADLINE_LINE)
+    }
     val maxPx = with(LocalDensity.current) { (maxWidth - UNIT_GAP).dp.toPx() }
     fun width(text: String, style: TextStyle) = measurer.measure(text, style, softWrap = false, maxLines = 1).size.width
-    val numberStyle = sizes.firstOrNull { width(figure.number, it) + width(figure.unit, unitStyle) <= maxPx } ?: sizes.last()
-    fun drop(style: TextStyle) = (PixelType.baselineUnits(sizes.first()) - PixelType.baselineUnits(style)).dp
+    val (numberStyle, unitStyle) =
+        sizes.firstOrNull { (number, unit) -> width(figure.number, number) + width(figure.unit, unit) <= maxPx } ?: sizes.last()
+    // All on the base line of the largest.
+    fun drop(style: TextStyle) = (PixelType.baselineUnits(sizes.first().first) - PixelType.baselineUnits(style)).dp
     // The line is higher than its box, and text cuts itself off where its constraints end.
     Row(modifier.height(50.dp).wrapContentHeight(Alignment.Top, unbounded = true)) {
         PixelText(figure.number, numberStyle, Modifier.offset(y = drop(numberStyle)), maxLines = 1)
@@ -106,6 +119,13 @@ internal fun Headline(figure: Figure, maxWidth: Int, modifier: Modifier = Modifi
     }
 }
 
+/** Of the number and of its unit. */
+private val HEADLINE_SIZES = listOf(
+    TypeToken.XXL to TypeToken.L,
+    TypeToken.XL to TypeToken.L,
+    TypeToken.L to TypeToken.L,
+    TypeToken.L to TypeToken.S,
+)
 private const val HEADLINE_LINE = 54
 private const val UNIT_GAP = 4
 

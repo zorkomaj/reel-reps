@@ -4,7 +4,7 @@ data class RecordEntry(val value: Double, val perf: SetPerf, val atMs: Long)
 
 /** The personal records of one exercise. */
 data class ExerciseRecords(
-    /** Highest weight in kg, for [SetKind.WEIGHT_REPS] only. */
+    /** Highest weight in kg, for [SetKind.WEIGHT_REPS] only. At the same weight, the set with more reps. */
     val heaviest: RecordEntry?,
     /** Highest [Scoring.score]: the estimated one-rep max for [SetKind.WEIGHT_REPS]. */
     val bestScore: RecordEntry?,
@@ -24,7 +24,9 @@ object Records {
         val withReps = normal.filter { (it.perf.reps ?: 0) > 0 }
         val weighted = withReps.filter { it.perf.kind == SetKind.WEIGHT_REPS && it.perf.weightKg != null }
         return ExerciseRecords(
-            heaviest = weighted.map { it.entry(it.perf.weightKg ?: 0.0) }.best(),
+            heaviest = weighted.sortedBy { it.atMs }
+                .map { it.entry(it.perf.weightKg ?: 0.0) }
+                .maxWithOrNull(compareBy<RecordEntry> { it.value }.thenBy { it.perf.reps ?: 0 }),
             bestScore = normal.map { it.entry(Scoring.score(it.perf)) }.filter { it.value > 0 }.best(),
             bestRepsAtWeight = bestRepsAtWeight(withReps),
             bestSetVolume = weighted.map { it.entry(volume(it.perf)) }.best(),
@@ -38,14 +40,19 @@ object Records {
      * the most reps, the longest hold, or the lowest assistance, since less help is harder. Between
      * equal numbers the better set counts, then the earliest.
      */
-    fun bestFigure(sets: List<DatedSet>): RecordEntry? =
+    fun bestFigure(sets: List<DatedSet>): RecordEntry? = figureTrend(sets).hardest()
+
+    /** The best figure of each workout, as [bestFigure] understands it, oldest first. */
+    fun figureTrend(sets: List<DatedSet>): List<RecordEntry> =
         sets.filter { it.type == SetType.NORMAL && it.perf.wasDone() }
+            .groupBy { it.workoutId }.values
+            .mapNotNull { workout -> workout.map { it.entry(figure(it.perf)) }.sortedBy { it.atMs }.hardest() }
             .sortedBy { it.atMs }
-            .map { it.entry(figure(it.perf)) }
-            .maxWithOrNull(
-                compareBy<RecordEntry> { if (it.perf.kind == SetKind.ASSISTED) -it.value else it.value }
-                    .thenBy { Scoring.score(it.perf) },
-            )
+
+    private fun List<RecordEntry>.hardest(): RecordEntry? = maxWithOrNull(
+        compareBy<RecordEntry> { if (it.perf.kind == SetKind.ASSISTED) -it.value else it.value }
+            .thenBy { Scoring.score(it.perf) },
+    )
 
     /** The time and best score of each workout, oldest first. */
     fun trend(sets: List<DatedSet>): List<Pair<Long, Double>> =

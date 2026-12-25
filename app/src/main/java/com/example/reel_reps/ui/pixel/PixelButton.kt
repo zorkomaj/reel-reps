@@ -142,7 +142,7 @@ private fun DrawScope.face(ground: Color, highlight: Color) {
 }
 
 /** 4 units wide, 4 away from the box, with full corners. */
-private fun DrawScope.focusOutline() {
+internal fun DrawScope.focusOutline() {
     val w = 4.dp.toPx()
     val out = 8.dp.toPx()
     val across = Size(size.width + 2 * out, w)

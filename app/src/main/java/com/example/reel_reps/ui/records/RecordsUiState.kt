@@ -6,7 +6,6 @@ import com.example.reel_reps.core.logging.ExerciseRecords
 import com.example.reel_reps.core.logging.RecordEntry
 import com.example.reel_reps.core.logging.Records
 import com.example.reel_reps.core.logging.SetKind
-import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.data.db.ExerciseEntity
 import com.example.reel_reps.ui.pixel.PixelMap
 import com.example.reel_reps.ui.workout.volumeText
@@ -52,7 +51,7 @@ data class ExerciseRecordsUiState(
     /** Null when no workout with the exercise is left. */
     val card: RecordCard?,
     val facts: List<Fact> = emptyList(),
-    /** Heaviest first. */
+    /** Heaviest first, and one for each weight as it is shown. */
     val repsAtWeights: List<RepsAtWeight> = emptyList(),
 )
 
@@ -71,27 +70,26 @@ private fun recordCard(
     chartHeight: Int,
 ): RecordCard? {
     val best = Records.bestFigure(sets) ?: return null
-    val trend = Records.trend(sets).takeLast(maxWorkouts)
-    val since = trend.firstOrNull()?.let { (atMs, _) -> firstFigure(sets, atMs) }
+    val shown = Records.figureTrend(sets).takeLast(maxWorkouts)
     return RecordCard(
         exerciseId = exercise.id,
         name = exercise.name,
         group = exercise.grp,
         figureLabel = figureLabel(exercise.kind),
         figure = figureOf(exercise.kind, best.value),
-        chart = TrendArt.chart(trend.map { it.second }, chartWidth, chartHeight),
-        since = since?.let { "${figureOf(exercise.kind, it.value)} in ${monthText(it.atMs, nowMs, zone)}" },
+        chart = TrendArt.chart(chartSteps(exercise.kind, shown.map { it.value }), chartWidth, chartHeight),
+        since = shown.firstOrNull()?.let { "${figureOf(exercise.kind, it.value)} in ${monthText(it.atMs, nowMs, zone)}" },
         heaviest = heaviest(exercise.kind, records, best)?.let { (label, entry) -> Caption(label, setText(entry.perf)) },
         bestSet = setText((records.bestScore ?: best).perf),
     )
 }
 
-/** The best figure of the workout whose last set was done at [lastSetAtMs]. */
-private fun firstFigure(sets: List<DatedSet>, lastSetAtMs: Long): RecordEntry? =
-    sets.filter { it.type == SetType.NORMAL }
-        .groupBy { it.workoutId }.values
-        .firstOrNull { workout -> workout.maxOf { it.atMs } == lastSetAtMs }
-        ?.let(Records::bestFigure)
+/** How high the chart stands for each of [figures]. Less assistance is harder, so there it is turned upside down. */
+internal fun chartSteps(kind: SetKind, figures: List<Double>): List<Double> {
+    if (kind != SetKind.ASSISTED || figures.isEmpty()) return figures
+    val ends = figures.min() + figures.max()
+    return figures.map { ends - it }
+}
 
 private fun heaviest(kind: SetKind, records: ExerciseRecords, best: RecordEntry): Pair<String, RecordEntry>? =
     when (kind) {
@@ -144,8 +142,12 @@ fun exerciseRecordsUiState(
             records.bestSetVolume?.let { fact("Best set volume", it, volumeText(it.value), setText(it.perf)) },
             records.bestSessionVolume?.let { fact("Best session volume", it, volumeText(it.value)) },
         ),
-        repsAtWeights = records.bestRepsAtWeight.entries.sortedByDescending { it.key }.map { (kg, entry) ->
-            RepsAtWeight(weightText(kind, kg), repsText(entry.value.toInt()), dateText(entry.atMs, zone))
-        },
+        // Imported weights have more decimals than are shown.
+        repsAtWeights = records.bestRepsAtWeight.entries.sortedByDescending { it.key }
+            .groupBy({ weightText(kind, it.key) }, { it.value })
+            .map { (weight, entries) ->
+                val most = entries.sortedBy { it.atMs }.maxBy { it.value }
+                RepsAtWeight(weight, repsText(most.value.toInt()), dateText(most.atMs, zone))
+            },
     )
 }

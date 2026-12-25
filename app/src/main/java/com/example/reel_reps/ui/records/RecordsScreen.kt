@@ -1,6 +1,5 @@
 package com.example.reel_reps.ui.records
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -41,6 +40,7 @@ import com.example.reel_reps.ui.pixel.LocalPixelMetrics
 import com.example.reel_reps.ui.pixel.PRESS_DEPTH
 import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.pixel.PixelPanel
+import com.example.reel_reps.ui.pixel.PixelPanelButton
 import com.example.reel_reps.ui.pixel.PixelText
 import com.example.reel_reps.ui.pixel.PixelType
 import com.example.reel_reps.ui.pixel.artColumn
@@ -160,19 +160,17 @@ private fun Filter(text: String, selected: Boolean, onClick: () -> Unit) {
 private fun CardPlate(card: RecordCard, onClick: () -> Unit) = Box(
     Modifier.artColumn().padding(start = PLATE_SIDE.dp, end = PLATE_SIDE.dp, bottom = 20.dp),
 ) {
-    PixelPanel(
-        Modifier.fillMaxWidth().clickable(null, null, onClickLabel = "Show all records", role = Role.Button, onClick = onClick),
-    ) {
+    PixelPanelButton(onClick, onClickLabel = "Show all records", Modifier.fillMaxWidth()) {
         Column(Modifier.padding(bottom = 8.dp)) {
-            TitleBar(card.name)
+            // Not in the mockup, where nothing says that a card opens.
+            TitleBar(card.name) { ForwardArrow(Pal.white) }
             Row(
                 Modifier.padding(start = 10.dp, top = 8.dp, end = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Column(Modifier.width(FIGURE_WIDTH.dp)) {
-                    // Both may reach into the gap before the chart.
-                    Headline(card.figure, maxWidth = FIGURE_WIDTH + 10)
+                    Headline(card.figure, maxWidth = FIGURE_WIDTH)
                     PixelText(card.figureLabel, PixelType.s.copy(color = Pal.brown), Modifier.padding(top = 4.dp), maxLines = 1)
                 }
                 Trend(card.chart, card.since, Modifier.width((TrendArt.WIDTH * 2).dp))

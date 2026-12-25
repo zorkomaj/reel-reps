@@ -71,11 +71,11 @@ fun WorkoutDetailScreen(vm: WorkoutDetailViewModel, onBack: () -> Unit) {
         null -> Unit
         Question.SAVE -> PixelDialog(
             title = "Save as routine?",
-            message = "A routine named \"$title\" is added, with these exercises and their number of working sets.",
+            message = "A routine named \"${workout.routineName}\" is added, with these exercises and their number of working sets.",
             confirmText = "Save",
             onConfirm = {
                 question = null
-                vm.saveAsRoutine(title)
+                vm.saveAsRoutine(workout.routineName)
             },
             dismissText = "Cancel",
             onDismiss = { question = null },

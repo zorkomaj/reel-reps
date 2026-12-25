@@ -62,5 +62,5 @@ fun figureLabel(kind: SetKind): String = when (kind) {
     SetKind.WEIGHT_REPS -> "Est. 1 rep max"
     SetKind.BODYWEIGHT_REPS -> "Most reps"
     SetKind.TIMED -> "Longest hold"
-    SetKind.ASSISTED -> "Least assistance"
+    SetKind.ASSISTED -> "Least assist"
 }

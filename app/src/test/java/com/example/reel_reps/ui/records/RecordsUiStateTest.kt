@@ -9,6 +9,7 @@ import com.example.reel_reps.data.db.ExerciseEntity
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -100,6 +101,51 @@ class RecordsUiStateTest {
         assertEquals("22.5 kg", "${card.figure}")
         assertEquals("30 kg in Nov", card.since)
         assertEquals("30 kg × 12", card.bestSet)
+    }
+
+    /** Judged by the estimate, the first of these workouts was the better one. */
+    @Test
+    fun theChartOfAnAssistedExerciseRisesAsTheAssistanceFalls() {
+        val card = card(
+            SetKind.ASSISTED,
+            set(1, day(2026, 11, 2), SetPerf(SetKind.ASSISTED, 30.0, 12)),
+            set(2, day(2026, 12, 2), SetPerf(SetKind.ASSISTED, 25.0, 8)),
+            set(3, now, SetPerf(SetKind.ASSISTED, 22.5, 5)),
+        )
+        val steps = chartSteps(SetKind.ASSISTED, listOf(30.0, 25.0, 22.5))
+        assertEquals(listOf(22.5, 27.5, 30.0), steps)
+        assertArrayEquals(TrendArt.chart(steps).argb, card.chart.argb)
+    }
+
+    @Test
+    fun theChartShowsTheHeadlinesFigure() {
+        val reps = card(
+            SetKind.BODYWEIGHT_REPS,
+            set(1, day(2026, 11, 2), added(20.0, 10)),
+            set(2, now, added(null, 14)),
+        )
+        assertArrayEquals(TrendArt.chart(listOf(10.0, 14.0)).argb, reps.chart.argb)
+        assertEquals("10 reps in Nov", reps.since)
+        assertEquals(listOf(40.0, 58.0), chartSteps(SetKind.WEIGHT_REPS, listOf(40.0, 58.0)))
+    }
+
+    /** Imported weights keep all their decimals. */
+    @Test
+    fun weightsThatReadTheSameAreOneRow() {
+        val page = exerciseRecordsUiState(
+            exercise(SetKind.WEIGHT_REPS),
+            listOf(
+                set(1, day(2026, 12, 1), kg(20.4117, 8)),
+                set(2, day(2026, 12, 8), kg(20.41, 10)),
+                set(3, day(2026, 12, 9), kg(20.4117, 10)),
+                set(3, day(2026, 12, 9), kg(15.0, 12)),
+            ),
+            now, UTC,
+        )
+        assertEquals(
+            listOf(RepsAtWeight("20.41 kg", "10 reps", "8 Dec 2026"), RepsAtWeight("15 kg", "12 reps", "9 Dec 2026")),
+            page.repsAtWeights,
+        )
     }
 
     @Test

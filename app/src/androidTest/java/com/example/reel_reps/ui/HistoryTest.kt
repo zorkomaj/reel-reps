@@ -16,6 +16,7 @@ import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.data.DAY_MS
 import com.example.reel_reps.data.targetContext
+import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.records.dateText
 import java.time.ZoneId
 import kotlinx.coroutines.flow.first
@@ -145,6 +146,35 @@ class HistoryTest {
         assertEquals("Push day", routine.routine.name)
         // The warm-up is not counted.
         assertEquals(listOf(bench to 2, plank to 1), routine.exercises.map { it.exercise.id to it.entry.targetSets })
+    }
+
+    @Test
+    fun aRoutineNameIsShortAndNotGivenTwice() {
+        runBlocking { container.logWorkout("Upper body and some arms", now - DAY_MS, bench to listOf(kg(45.0, 10))) }
+        compose.showHistory(container)
+        for (name in listOf("Upper body and some", "Upper body and som 2")) {
+            compose.waitFor(hasText("Upper body and some arms"))
+            compose.onNodeWithText("Upper body and some arms").performClick()
+            compose.waitFor(hasText("Back"))
+            compose.waitFor(hasText("KG × Reps"))
+            compose.scrollTo(hasText("Save as routine"))
+            compose.onNodeWithText("Save as routine").performClick()
+            compose.waitFor(hasText("\"$name\"", substring = true))
+            compose.onNodeWithText("Save").performClick()
+            compose.waitFor(hasText("Saved as routine"))
+            compose.onNodeWithText("Back").performClick()
+            compose.waitFor(choice("History"))
+        }
+        val names = runBlocking { container.routines.observeAll().first() }.map { it.routine.name }
+        assertEquals(listOf("Upper body and some", "Upper body and som 2"), names)
+    }
+
+    @Test
+    fun aWorkoutHasAnArrowAndGoesDownWhileItIsPressed() {
+        logPushDay()
+        compose.showHistory(container)
+        compose.waitFor(hasText("Push day"))
+        compose.assertGoesDownWhilePressed("Push day", arrow = Pal.sand)
     }
 
     /** Through the repository: there is no screen yet that edits a finished workout. */

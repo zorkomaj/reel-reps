@@ -2,16 +2,22 @@ package com.example.reel_reps.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
 import com.example.reel_reps.AppContainer
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
@@ -19,8 +25,12 @@ import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.data.DAY_MS
 import com.example.reel_reps.data.targetContext
+import com.example.reel_reps.ui.pixel.Pal
+import com.example.reel_reps.ui.pixel.PixelGrid
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -111,7 +121,63 @@ class RecordsTest {
         val dips = exercise("Dips", MuscleGroup.ARMS, SetKind.ASSISTED)
         log(2, dips to listOf(30.0 to 12, 20.0 to 5).map { (kg, reps) -> SetType.NORMAL to SetPerf(SetKind.ASSISTED, kg, reps) })
         compose.showRecords(container)
-        compose.waitFor(card("Dips", "Least assistance", "20", "20 kg × 5"))
+        compose.waitFor(card("Dips", "Least assist", "20", "20 kg × 5"))
+        compose.onNodeWithText("Least assistance").assertDoesNotExist()
+    }
+
+    /** Looks at the text as it was laid out and drawn: semantics have the whole text even when it is cut off. */
+    @Test
+    fun everyTextOfACardIsDrawnWhole() {
+        assertEquals("made for the phone's width", 1080, targetContext().resources.displayMetrics.widthPixels)
+        val assisted = exercise("Dips", MuscleGroup.ARMS, SetKind.ASSISTED)
+        val figures = listOf(
+            Triple("Squat", exercise("Squat", MuscleGroup.LEGS) to listOf(kg(225.0, 1)), "225" to "kg"),
+            Triple("Press", exercise("Press", MuscleGroup.LEGS) to listOf(kg(1000.0, 1)), "1000" to "kg"),
+            Triple("Pushups", exercise("Pushups", MuscleGroup.CHEST, SetKind.BODYWEIGHT_REPS) to listOf(SetType.NORMAL to SetPerf(SetKind.BODYWEIGHT_REPS, reps = 25)), "25" to "reps"),
+            Triple("Plank", exercise("Plank", MuscleGroup.CORE, SetKind.TIMED) to listOf(SetType.NORMAL to SetPerf(SetKind.TIMED, durationSec = 120)), "120" to "s"),
+            Triple("Dips", assisted to listOf(SetType.NORMAL to SetPerf(SetKind.ASSISTED, 112.25, 8)), "112.25" to "kg"),
+        )
+        log(2, *figures.map { it.second }.toTypedArray())
+        compose.showRecords(container)
+        compose.waitFor(hasText("Dips"))
+        val problems = mutableListOf<String>()
+        for ((name, _, figure) in figures) {
+            compose.scrollTo(hasText(name))
+            compose.waitForIdle()
+            val card = hasAnyAncestor(hasClickAction() and hasAnyDescendant(hasText(name)))
+            val texts = compose.onAllNodes(card and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
+            val nodes = texts.fetchSemanticsNodes()
+            val all = nodes.map { it.config[SemanticsProperties.Text].single().text }
+            for (part in listOf(figure.first, figure.second, "Best set")) assertTrue("$part in $all", part in all)
+            nodes.forEachIndexed { i, node ->
+                val layout = texts[i].layout()
+                val drawn = all[i].take(layout.getLineEnd(0, visibleEnd = true))
+                if (drawn != all[i] || layout.getLineRight(0) > layout.size.width + 1) problems += "$name: '${all[i]}' is drawn as '$drawn'"
+            }
+            // The column of the figure ends where the chart's gap begins: 10 + 118 units into the card.
+            val unit = PixelGrid.unitPx(1080)
+            val columnEnd = compose.onNode(hasText(name) and hasClickAction()).fetchSemanticsNode().positionInRoot.x + (10 + 118) * unit
+            val i = all.indexOf(figure.second)
+            val unitText = texts[i].layout()
+            val last = unitText.getBoundingBox(figure.second.lastIndex).translate(nodes[i].positionInRoot)
+            if (last.right > columnEnd + 1) problems += "$name: $figure ends at ${last.right}, its column at $columnEnd"
+        }
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    private fun SemanticsNodeInteraction.layout(): TextLayoutResult {
+        val results = mutableListOf<TextLayoutResult>()
+        fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(results)
+        return results.single()
+    }
+
+    /** UI spec 2.3, for a whole card: it goes down 4 units, and its shadow is gone. */
+    @Test
+    fun aCardHasAnArrowAndGoesDownWhileItIsPressed() {
+        log(2, exercise("Bench", MuscleGroup.CHEST) to listOf(kg(45.0, 10)))
+        compose.showRecords(container)
+        compose.waitFor(hasText("Bench"))
+        compose.assertGoesDownWhilePressed("Bench", arrow = Pal.white)
     }
 
     @Test

@@ -168,6 +168,41 @@ class RecordsTest {
         assertEquals(RecordEntry(20.0, assisted(20.0, 7), 300), Records.bestFigure(sets))
     }
 
+    private fun figures(vararg sets: DatedSet) = Records.figureTrend(sets.toList()).map { it.atMs to it.value }
+
+    @Test fun figureTrendOfWeightsIsTheBestEstimateOfEachWorkout() {
+        val trend = figures(
+            n(2, 500, wr(50.0, 30)), // 100
+            n(2, 600, wr(80.0, 1)), // 80
+            w(2, 700, wr(200.0, 1)),
+            n(1, 100, wr(60.0, 1)), // 60
+            n(1, 200, wr(70.0, 1)), // 70
+            w(3, 900, wr(90.0, 1)),
+            n(4, 950, wr(90.0, 0)), // not done
+        )
+        assertEquals(listOf(200L to 70.0, 500L to 100.0), trend)
+        assertEquals(emptyList<Pair<Long, Double>>(), figures())
+    }
+
+    @Test fun figureTrendOfBodyweightIsReps() =
+        // The estimate would rate the added weight higher.
+        assertEquals(listOf(100L to 12.0, 300L to 14.0), figures(n(1, 100, bw(null, 12)), n(1, 200, bw(30.0, 6)), n(2, 300, bw(null, 14))))
+
+    @Test fun figureTrendOfTimedIsSeconds() =
+        assertEquals(listOf(200L to 60.0, 300L to 50.0), figures(n(1, 100, timed(45)), n(1, 200, timed(60)), n(2, 300, timed(50))))
+
+    @Test fun figureTrendOfAssistedIsTheLowestAssistance() =
+        // By the estimate, 30 kg x 12 is the better set of the two workouts.
+        assertEquals(
+            listOf(200L to 30.0, 300L to 22.5),
+            figures(n(1, 100, assisted(35.0, 15)), n(1, 200, assisted(30.0, 12)), n(2, 300, assisted(22.5, 5))),
+        )
+
+    @Test fun atTheSameWeightMoreRepsAreTheHeaviest() {
+        val r = Records.compute(listOf(n(1, 100, wr(60.0, 5)), n(2, 200, wr(60.0, 8)), n(3, 300, wr(60.0, 8)), n(3, 400, wr(50.0, 20))))
+        assertEquals(RecordEntry(60.0, wr(60.0, 8), 200), r.heaviest)
+    }
+
     @Test fun nothingDoneHasNoBestFigure() {
         assertNull(Records.bestFigure(emptyList()))
         assertNull(Records.bestFigure(listOf(n(1, 100, timed(0)), n(1, 200, wr(45.0, null)), w(1, 300, wr(45.0, 10)))))

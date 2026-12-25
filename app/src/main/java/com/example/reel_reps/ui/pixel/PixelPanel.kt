@@ -1,13 +1,22 @@
 package com.example.reel_reps.ui.pixel
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 /** A box of the element's own size, moved by [dx] and [dy] units: the CSS box shadow without blur. */
@@ -40,7 +49,9 @@ internal fun DrawScope.numberFrame(marked: Boolean) {
 }
 
 /** UI spec 2.1. Outline and shadow lie outside the box: 4 units around it, 8 below. */
-fun Modifier.plate(): Modifier = drawBehind {
+fun Modifier.plate(): Modifier = drawBehind { drawPlate() }
+
+private fun DrawScope.drawPlate() {
     box(Pal.wood, 4, 4)
     box(Pal.wood, -4, 4)
     box(Pal.wood, 0, 8)
@@ -55,4 +66,34 @@ fun Modifier.plate(): Modifier = drawBehind {
 @Composable
 fun PixelPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier.plate()) { content() }
+}
+
+/** A plate that is one button. Pressed, it goes down onto its shadow, like the buttons of UI spec 2.3. */
+@Composable
+fun PixelPanelButton(
+    onClick: () -> Unit,
+    onClickLabel: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val focused by interactions.collectIsFocusedAsState()
+    val shift = if (pressed) PRESS_DEPTH else 0
+    Box(
+        modifier
+            .clickable(interactions, indication = null, onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+            .drawBehind {
+                translate(top = shift.dp.toPx()) {
+                    if (pressed) {
+                        notchedOutline(Pal.ink, 4)
+                        box(Pal.white, 0, 0)
+                    } else {
+                        drawPlate()
+                    }
+                    if (focused) focusOutline()
+                }
+            }
+            .offset(y = shift.dp),
+    ) { content() }
 }

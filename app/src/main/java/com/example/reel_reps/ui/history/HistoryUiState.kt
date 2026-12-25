@@ -35,12 +35,30 @@ data class LoggedExercise(
     val sets: List<LoggedSetRow>,
 )
 
-data class WorkoutDetailUiState(val summary: HistoryRow, val note: String, val exercises: List<LoggedExercise>)
+data class WorkoutDetailUiState(
+    val summary: HistoryRow,
+    val note: String,
+    val exercises: List<LoggedExercise>,
+    /** What a routine made from the workout now would be called. */
+    val routineName: String,
+)
 
 /** `1h 05m`, or `48m` below one hour. */
 fun durationText(ms: Long): String {
     val minutes = maxOf(0, ms) / 60_000
     return if (minutes < 60) "${minutes}m" else "%dh %02dm".format(Locale.ROOT, minutes / 60, minutes % 60)
+}
+
+/** To be reconciled with the limit that the routines screen sets, once both are on one branch. */
+private const val MAX_ROUTINE_NAME = 20
+
+/** [title] cut to a routine's length, with a number behind it if a routine in [taken] has that name. */
+internal fun routineName(title: String, taken: Collection<String>): String {
+    // An emoji is two characters. Half of one is dropped.
+    fun cut(length: Int) = title.trim().take(length).let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }.trim()
+    val name = cut(MAX_ROUTINE_NAME)
+    if (name !in taken) return name
+    return generateSequence(2) { it + 1 }.map { " $it" }.map { cut(MAX_ROUTINE_NAME - it.length) + it }.first { it !in taken }
 }
 
 fun historyRow(workout: WorkoutSummary, zone: ZoneId) = HistoryRow(
@@ -52,10 +70,16 @@ fun historyRow(workout: WorkoutSummary, zone: ZoneId) = HistoryRow(
     sets = "${workout.doneSets}",
 )
 
-fun workoutDetailUiState(summary: WorkoutSummary, workout: WorkoutWithExercises, zone: ZoneId) = WorkoutDetailUiState(
+fun workoutDetailUiState(
+    summary: WorkoutSummary,
+    workout: WorkoutWithExercises,
+    routineNames: List<String>,
+    zone: ZoneId,
+) = WorkoutDetailUiState(
     summary = historyRow(summary, zone),
     note = workout.workout.note,
     exercises = workout.exercises.map(::loggedExercise),
+    routineName = routineName(summary.title, routineNames),
 )
 
 private fun loggedExercise(item: WorkoutExerciseWithSets): LoggedExercise {
