@@ -1,5 +1,6 @@
 package com.example.reel_reps.ui.steps
 
+import com.example.reel_reps.core.game.GameConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,14 +24,14 @@ class StepsTextTest {
 
     @Test
     fun countsTheCastsOfTheDayUpToTheirLimit() {
-        assertEquals("0 of 2", castsTodayText(3_999))
-        assertEquals("1 of 2", castsTodayText(4_000))
-        assertEquals("2 of 2", castsTodayText(30_000))
+        assertEquals("0 of ${GameConfig.Default.seaCastsPerDay}", castsTodayText(GameConfig.Default.stepsPerCast - 1))
+        assertEquals("1 of ${GameConfig.Default.seaCastsPerDay}", castsTodayText(GameConfig.Default.stepsPerCast))
+        assertEquals("${GameConfig.Default.seaCastsPerDay} of ${GameConfig.Default.seaCastsPerDay}", castsTodayText(30_000))
     }
 
     @Test
     fun namesTheNumbersOfTheRules() {
-        assertTrue(rewardTexts()[0].startsWith("Every 4,000 steps"))
+        assertTrue(rewardTexts()[0].startsWith("Every ${GameConfig.Default.stepsPerCast.grouped()} steps"))
         assertTrue(rewardTexts()[1].startsWith("Every 2,000 steps"))
     }
 }

@@ -212,7 +212,7 @@ class CastingTest {
         val commons = roster.of(Water.RIVER, Rarity.COMMON).map { it.id }
         val all = state(tallies = commons.associateWith { SpeciesTally(caught = 1) })
         val allButOne = state(tallies = commons.drop(1).associateWith { SpeciesTally(caught = 1) })
-        assertEquals(99 * .2, weights(all, Outcome.MATCHED)[0], 1e-9)
+        assertEquals(99 * GameConfig.Default.completeFactor, weights(all, Outcome.MATCHED)[0], 1e-9)
         assertEquals(99.0, weights(allButOne, Outcome.MATCHED)[0], 1e-9)
         assertEquals(0.0, weights(all, Outcome.MATCHED, roster = Roster(river.filter { it.rarity != Rarity.RARE }))[2], 0.0)
     }

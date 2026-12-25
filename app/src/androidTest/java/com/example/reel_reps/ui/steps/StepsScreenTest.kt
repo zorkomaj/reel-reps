@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import com.example.reel_reps.AppContainer
+import com.example.reel_reps.core.game.GameConfig
 import com.example.reel_reps.data.targetContext
 import com.example.reel_reps.rest.FakeRestAlarms
 import com.example.reel_reps.rest.FakeRestNotifier
@@ -99,7 +100,7 @@ class StepsScreenTest : PageTest() {
         steps.found = days(4_000)
         tap("Try again")
         waitFor(hasText("4,000"))
-        waitFor(hasText("1 of 2"))
+        waitFor(hasText("1 of ${GameConfig.Default.seaCastsPerDay}"))
     }
 
     @Test

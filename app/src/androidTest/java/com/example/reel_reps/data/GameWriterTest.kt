@@ -623,7 +623,7 @@ class GameWriterTest {
         repeat(2) { writer.settleSteps(read) }
 
         val casts = db.gameDao().casts()
-        assertEquals(listOf(TODAY - 1, TODAY - 1, TODAY), casts.map { it.epochDay })
+        assertEquals(listOf(TODAY - 1, TODAY - 1, TODAY - 1, TODAY), casts.map { it.epochDay })
         for (cast in casts) {
             assertEquals(CastSource.STEPS, cast.source)
             assertEquals(Water.OPEN_SEA, cast.water)
@@ -633,7 +633,7 @@ class GameWriterTest {
         }
         assertEquals(casts.map { it.id }, catches().map { it.castId })
         assertTrue(catches().none { it.fullRest || it.seen })
-        assertEquals(listOf(2, 1), db.gameDao().stepDays().map { it.castsMade })
+        assertEquals(listOf(3, 1), db.gameDao().stepDays().map { it.castsMade })
         assertEquals(60, db.gameDao().walkingXp())
         // They are outside the limit of a gym day.
         assertEquals(0, db.gameDao().setCastsOn(TODAY))

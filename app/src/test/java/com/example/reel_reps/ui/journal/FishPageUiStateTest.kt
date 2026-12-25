@@ -6,6 +6,7 @@ import com.example.reel_reps.core.game.SpeciesTally
 import com.example.reel_reps.core.game.Water
 import com.example.reel_reps.core.roster.TypicalBasis
 import com.example.reel_reps.data.game.FishDetail
+import com.example.reel_reps.ui.steps.grouped
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -104,7 +105,7 @@ class FishPageUiStateTest {
     @Test
     fun stepsAreNoRecord() {
         fun on(rarity: Rarity) = bitesOn(Water.OPEN_SEA, rarity, hiddenOpen = false)
-        assertEquals("a walk of 4,000 steps", on(Rarity.COMMON))
+        assertEquals("a walk of ${GameConfig.Default.stepsPerCast.grouped()} steps", on(Rarity.COMMON))
         assertEquals("6 weeks kept up", on(Rarity.LEGENDARY))
         assertEquals("Open sea skill 15, and 12 weeks kept up", on(Rarity.ABYSSAL))
     }
@@ -112,7 +113,7 @@ class FishPageUiStateTest {
     @Test
     fun theHiddenWaterAsksForItsKeyFirst() {
         assertEquals("skill 10 in all 7 home waters", bitesOn(Water.HIDDEN, Rarity.EPIC, hiddenOpen = false))
-        assertEquals("any set or 4,000 steps", bitesOn(Water.HIDDEN, Rarity.RARE, hiddenOpen = true))
+        assertEquals("any set or ${GameConfig.Default.stepsPerCast.grouped()} steps", bitesOn(Water.HIDDEN, Rarity.RARE, hiddenOpen = true))
     }
 
     @Test

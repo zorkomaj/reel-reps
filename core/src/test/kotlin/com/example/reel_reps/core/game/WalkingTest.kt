@@ -28,27 +28,27 @@ class WalkingTest {
     fun aDayPaysCastsBaitAndXpFromItsSteps() {
         val result = settle(mapOf(today to 9_000)).single()
 
-        assertEquals(StepDay(today, 9_000, counts = true, castsMade = 2, baitEarned = 4, xp = 45), result.day)
-        assertEquals(2, result.casts)
+        assertEquals(StepDay(today, 9_000, counts = true, castsMade = 3, baitEarned = 4, xp = 45), result.day)
+        assertEquals(3, result.casts)
     }
 
     @Test
-    fun aCastTakesFourThousandStepsAndABaitTwoThousand() {
-        val below = settle(mapOf(today to 3_999)).single()
-        val at = settle(mapOf(today to 4_000)).single()
+    fun aCastTakes2500StepsAndABait2000() {
+        val below = settle(mapOf(today to 2_499)).single()
+        val at = settle(mapOf(today to 2_500)).single()
 
         assertEquals(0, below.casts)
         assertEquals(1, below.day.baitEarned)
         assertEquals(1, at.casts)
-        assertEquals(2, at.day.baitEarned)
+        assertEquals(1, at.day.baitEarned)
     }
 
     @Test
     fun castsAndBaitAreCappedPerDayAndXpIsNot() {
         val result = settle(mapOf(today to 40_000)).single()
 
-        assertEquals(2, result.casts)
-        assertEquals(2, result.day.castsMade)
+        assertEquals(GameConfig.Default.seaCastsPerDay, result.casts)
+        assertEquals(GameConfig.Default.seaCastsPerDay, result.day.castsMade)
         assertEquals(5, result.day.baitEarned)
         assertEquals(200, result.day.xp)
     }
@@ -70,8 +70,8 @@ class WalkingTest {
 
         val evening = settle(mapOf(today to 9_000), morning.rows()).single()
 
-        assertEquals(1, evening.casts)
-        assertEquals(2, evening.day.castsMade)
+        assertEquals(2, evening.casts)
+        assertEquals(3, evening.day.castsMade)
         assertEquals(4, evening.day.baitEarned)
         assertEquals(45, evening.day.xp)
     }
@@ -82,7 +82,7 @@ class WalkingTest {
 
         val corrected = settle(mapOf(today to 3_000), first.rows()).single()
 
-        assertEquals(StepDay(today, 3_000, counts = true, castsMade = 2, baitEarned = 4, xp = 45), corrected.day)
+        assertEquals(StepDay(today, 3_000, counts = true, castsMade = 3, baitEarned = 4, xp = 45), corrected.day)
         assertEquals(0, corrected.casts)
 
         val again = settle(mapOf(today to 9_000), mapOf(today to corrected.day)).single()
@@ -97,7 +97,7 @@ class WalkingTest {
         val result = settle(read)
 
         assertEquals(8, result.size)
-        assertTrue(result.all { it.day.counts && it.casts == 2 && it.day.baitEarned == 5 })
+        assertTrue(result.all { it.day.counts && it.casts == GameConfig.Default.seaCastsPerDay && it.day.baitEarned == 5 })
     }
 
     @Test
@@ -112,7 +112,7 @@ class WalkingTest {
         assertTrue(old.none { it.day.counts })
         assertTrue(old.all { it.casts == 0 && it.day.castsMade == 0 && it.day.baitEarned == 0 && it.day.xp == 0 })
         assertTrue(old.all { it.day.steps == 10_000 })
-        assertEquals(16, result.sumOf { it.casts })
+        assertEquals(8 * GameConfig.Default.seaCastsPerDay, result.sumOf { it.casts })
     }
 
     @Test
@@ -121,7 +121,7 @@ class WalkingTest {
 
         val result = settle(read, sinceDay = today)
 
-        assertEquals(2, result.sumOf { it.casts })
+        assertEquals(GameConfig.Default.seaCastsPerDay, result.sumOf { it.casts })
         assertTrue(result.on(today).day.counts)
         assertFalse(result.on(today - 1).day.counts)
         assertEquals(0, result.on(today - 1).day.baitEarned)
@@ -134,8 +134,8 @@ class WalkingTest {
 
         val result = settle(mapOf(day to 8_000), mapOf(day to stored)).single()
 
-        assertEquals(StepDay(day, 8_000, counts = true, castsMade = 2, baitEarned = 4, xp = 40), result.day)
-        assertEquals(1, result.casts)
+        assertEquals(StepDay(day, 8_000, counts = true, castsMade = 3, baitEarned = 4, xp = 40), result.day)
+        assertEquals(2, result.casts)
     }
 
     @Test
