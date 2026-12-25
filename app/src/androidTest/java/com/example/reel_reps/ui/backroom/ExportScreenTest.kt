@@ -16,6 +16,7 @@ import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.strong.StrongLayout
 import com.example.reel_reps.data.ExportState
+import com.example.reel_reps.data.discard
 import com.example.reel_reps.data.db.SetEntryEntity
 import com.example.reel_reps.data.db.WorkoutEntity
 import com.example.reel_reps.data.db.WorkoutExerciseEntity
@@ -25,9 +26,11 @@ import com.example.reel_reps.ui.pixel.AwningStripe
 import com.example.reel_reps.ui.pixel.PixelGridProvider
 import com.example.reel_reps.ui.pixel.PixelOverlayHost
 import com.example.reel_reps.ui.shell.BackRoomPage
+import java.io.IOException
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -195,6 +198,31 @@ class ExportScreenTest : FilePageTest() {
         pickNew("short.csv")
         waitFor(hasText("Could not write the file."))
         assertNoFile("short.csv")
+        assertEquals("looked again before giving up", 3_000L, documents.pauses.sum())
+    }
+
+    @Test
+    fun anExportThatIsTakenInLaterCountsAsWritten() {
+        logThree()
+        showExport()
+        waitForFrom("2 Dec 2026")
+        documents.takesInLater = true
+        assertEquals(listOf("Late", "Midnight"), export("slow.csv", "2 workouts"))
+        assertEquals(1, documents.pauses.size)
+    }
+
+    @Test
+    fun anExportThatCannotBeReadBackIsKeptButNotCalledSaved() {
+        logThree()
+        showExport()
+        waitForFrom("2 Dec 2026")
+        documents.readingFails = IOException("made up")
+        tap("Export")
+        pickNew("a.csv")
+        waitFor(hasText("The file was written, but could not be checked.", substring = true))
+        waitFor(hasText("before you rely on it", substring = true))
+        assertEquals("a heading and two sets", 3, text("a.csv").trimEnd().lines().size)
+        for (success in listOf("Saved", "It holds")) assertEquals(0, count(hasText(success, substring = true)))
     }
 
     @Test
@@ -211,6 +239,8 @@ class ExportScreenTest : FilePageTest() {
             documents.heldWrite!!.countDown()
         }
         waitUntil { container.exportJobs.state.value is ExportState.Written }
+        // The one above may not have been looked at yet, so once more and to the end.
+        runBlocking(Dispatchers.IO) { documents.discard(documents.uri("older.csv")) }
         assertEquals("older", text("older.csv"))
         assertEquals(listOf("write a.csv"), documents.writes())
     }

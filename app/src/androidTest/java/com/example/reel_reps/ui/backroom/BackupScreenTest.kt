@@ -15,14 +15,19 @@ import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.data.BackupJobs
 import com.example.reel_reps.data.BackupState
+import com.example.reel_reps.data.discard
+import com.example.reel_reps.data.isBusy
 import com.example.reel_reps.data.logExercise
 import com.example.reel_reps.data.logSession
 import com.example.reel_reps.ui.shell.BackRoomPage
 import com.example.reel_reps.ui.shell.BackupPage
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -294,6 +299,8 @@ class BackupScreenTest : FilePageTest() {
             documents.heldWrite!!.countDown()
         }
         waitUntil { container.backupJobs.state.value is BackupState.Saved }
+        // The one above may not have been looked at yet, so once more and to the end.
+        runBlocking(Dispatchers.IO) { documents.discard(documents.uri("older.json")) }
         assertEquals("older", text("older.json"))
         assertEquals(listOf("write a.json"), documents.writes())
     }
@@ -354,6 +361,34 @@ class BackupScreenTest : FilePageTest() {
         pickNew("short.json")
         waitFor(hasText("Could not save the backup."))
         assertNoFile("short.json")
+        assertEquals("looked again before giving up", 3_000L, documents.pauses.sum())
+    }
+
+    @Test
+    fun aBackupThatIsTakenInLaterCountsAsSaved() {
+        showBackup()
+        documents.takesInLater = true
+        save("slow.json")
+        assertEquals(1, BackupJson.decode(text("slow.json")).workouts.size)
+        assertEquals(1, documents.pauses.size)
+    }
+
+    @Test
+    fun aBackupThatCannotBeReadBackIsKeptButNotCalledSaved() {
+        showBackup()
+        for (failure in listOf(IOException("made up"), SecurityException("made up"), OutOfMemoryError("made up"))) {
+            documents.readingFails = failure
+            documents.files["mine.json"] = "older".toByteArray()
+            tap("Save backup")
+            picker.answer(documents.uri("mine.json"))
+            waitUntil { !container.backupJobs.state.value.isBusy }
+            waitFor(hasText("The backup was written, but could not be checked.", substring = true))
+            waitFor(hasText("before you rely on it", substring = true))
+            assertEquals(1, BackupJson.decode(text("mine.json")).workouts.size)
+            for (success in listOf("Saved", "Workouts")) assertEquals(0, count(hasText(success, substring = true)))
+            // The page starts afresh, so that the next round cannot see this one.
+            compose.runOnUiThread { container.backupJobs.leave() }
+        }
     }
 
     @Test
@@ -423,5 +458,23 @@ class BackupScreenTest : FilePageTest() {
         jobs.restore()
         wait { it is BackupState.Restored }
         assertEquals(1, calls.get())
+    }
+
+    @Test
+    fun nothingTheHookDoesTurnsARestoreIntoARefusal() {
+        val failures = listOf(OutOfMemoryError("made up"), AssertionError("made up"), CancellationException("made up"))
+        for (failure in failures) {
+            val jobs = BackupJobs(container.backupManager, documents, container.applicationScope, prepare = {}) { throw failure }
+            fun wait(condition: (BackupState) -> Boolean) =
+                runBlocking { withTimeout(10_000) { jobs.state.first(condition) } }
+            jobs.save(documents.uri("a.json"))
+            wait { it is BackupState.Saved }
+            jobs.read(documents.uri("a.json"))
+            wait { it is BackupState.Read }
+            jobs.ask()
+            jobs.restore()
+            val ended = wait { !it.isBusy }
+            assertTrue("$failure: $ended", ended is BackupState.Restored)
+        }
     }
 }

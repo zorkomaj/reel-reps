@@ -9,6 +9,8 @@ import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +23,9 @@ sealed interface BackupState {
 
     data object Saving : BackupState
     data class Saved(val name: String?, val summary: BackupSummary) : BackupState
+
+    /** Written, but it could not be read back. No success: the owner has to look at the file. */
+    data object Unchecked : BackupState
     data class NotSaved(val fileLeft: Boolean, val olderLost: Boolean) : BackupState
 
     data object Reading : BackupState
@@ -75,6 +80,7 @@ class BackupJobs(
             }
             when (stored) {
                 is Stored.Done -> BackupState.Saved(stored.name, stored.value)
+                Stored.Unchecked -> BackupState.Unchecked
                 is Stored.Failed -> BackupState.NotSaved(stored.fileLeft, stored.olderLost)
             }
         }
@@ -102,15 +108,16 @@ class BackupJobs(
         val read = _state.value as? BackupState.Read ?: return
         if (!read.asking || !_state.compareAndSet(read, BackupState.Restoring)) return
         launch {
-            refusingBadFiles {
+            val ended = refusingBadFiles {
                 val content = contentOf(read.document)
                 if (sha256(content) != read.sha256) {
                     throw BackupFormatException("This file has changed since you picked it. Pick it again.")
                 }
-                val result = backups.restore(content.inputStream())
-                attempt("Could not tidy up after a restore") { onRestored() }
-                BackupState.Restored(result)
+                BackupState.Restored(backups.restore(content.inputStream()))
             }
+            // Outside, because nothing that goes wrong here undoes the restore.
+            if (ended is BackupState.Restored) attempt("Could not tidy up after a restore") { onRestored() }
+            ended
         }
     }
 
@@ -159,9 +166,9 @@ class BackupJobs(
     private suspend fun attempt(failure: String, work: suspend () -> Unit) {
         try {
             work()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Only the end of the scope ends the job, not a cancellation from within [work].
+            currentCoroutineContext().ensureActive()
             Log.e(TAG, failure, e)
         }
     }

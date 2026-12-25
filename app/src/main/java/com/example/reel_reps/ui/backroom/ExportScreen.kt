@@ -57,6 +57,8 @@ fun ExportScreen(vm: ExportViewModel, stripe: AwningStripe, onBack: () -> Unit) 
                         Outcome(savedText(ended.name))
                         Paragraph("It holds ${workoutsText(ended.workouts)}.")
                     }
+                    ExportState.Unchecked ->
+                        Problem("The file was written, but could not be checked. Open it before you rely on it.")
                     is ExportState.NotWritten ->
                         Problem(failureText("Could not write the file.", ended.fileLeft, ended.olderLost))
                     else -> if (picker.isMissing) Problem(NO_PICKER)

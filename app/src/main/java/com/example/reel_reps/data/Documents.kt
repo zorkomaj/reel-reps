@@ -8,12 +8,12 @@ import android.provider.OpenableColumns
 import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
-import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 /** The files the owner picks in the system's picker. Every call may take long: never on the main thread. */
 interface Documents {
@@ -30,6 +30,9 @@ interface Documents {
 
     /** Returns whether the document is gone. */
     fun delete(document: Uri): Boolean
+
+    /** Gives a provider time to take in what was written. */
+    suspend fun pause(millis: Long) = delay(millis)
 }
 
 class SystemDocuments(private val resolver: ContentResolver) : Documents {
@@ -57,6 +60,9 @@ sealed interface Stored<out T> {
     /** [name] is null if the document does not tell it. */
     data class Done<T>(val name: String?, val value: T) : Stored<T>
 
+    /** Everything was written without an error, but nobody knows whether the document holds it. It is still there. */
+    data object Unchecked : Stored<Nothing>
+
     /**
      * With [fileLeft], an empty or unfinished file may still be where the owner put it. With
      * [olderLost], an older file was picked, and what it held is gone.
@@ -66,29 +72,13 @@ sealed interface Stored<out T> {
 
 /**
  * Fills a [document] that the picker has just created with what [write] writes, reads it back to
- * see that it holds just that, and returns what [write] returns. If anything fails, the document is
- * deleted where its provider allows that.
+ * see that it holds just that, and returns what [write] returns. If the writing fails or the
+ * document holds something else, it is deleted where its provider allows that.
  */
 suspend fun <T> Documents.store(document: Uri, write: suspend (OutputStream) -> T): Stored<T> {
     val sizeBefore = quietly { sizeOf(document) }
     var opened = false
-    try {
-        // Complete in memory first, so that the document is not touched before there is something to put in it.
-        val content = ByteArrayOutputStream()
-        val value = write(content)
-        val written = MessageDigest.getInstance(SHA_256)
-        openToWrite(document).use {
-            opened = true
-            content.writeTo(DigestOutputStream(it, written))
-        }
-        // Not every provider reports a write that went wrong.
-        if (!written.digest().contentEquals(digestOf(document))) throw IOException("The file is not what was written")
-        return Stored.Done(quietly { nameOf(document) }, value)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Throwable) {
-        if (e !is Exception && e !is OutOfMemoryError) throw e
-        Log.e(TAG, "Could not write a file", e)
+    suspend fun failed(): Stored.Failed {
         // A picker may also hand over an older file. One that was not opened is still whole and must stay.
         val size = if (opened) 0 else quietly { sizeOf(document) }
         return Stored.Failed(
@@ -100,6 +90,47 @@ suspend fun <T> Documents.store(document: Uri, write: suspend (OutputStream) -> 
             olderLost = size == 0L && sizeBefore != null && sizeBefore > 0,
         )
     }
+
+    val value: T
+    val digest = MessageDigest.getInstance(SHA_256)
+    try {
+        // Complete in memory first, so that the document is not touched before there is something to put in it.
+        val content = ByteArrayOutputStream()
+        value = write(content)
+        openToWrite(document).use {
+            opened = true
+            content.writeTo(DigestOutputStream(it, digest))
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        if (e !is Exception && e !is OutOfMemoryError) throw e
+        Log.e(TAG, "Could not write a file", e)
+        return failed()
+    }
+    return when (holds(document, digest.digest())) {
+        true -> Stored.Done(quietly { nameOf(document) }, value)
+        false -> failed()
+        null -> Stored.Unchecked
+    }
+}
+
+/** The waits before the further looks at a document that does not hold what was written: 3 s in all. */
+private val PAUSES_MS = listOf(250L, 750L, 2_000L)
+
+/**
+ * Whether [document] holds the content with this [digest], or null if it cannot be read. Not every
+ * provider reports a write that went wrong, and some take the content in only after it was written.
+ */
+private suspend fun Documents.holds(document: Uri, digest: ByteArray): Boolean? {
+    var answer = quietly { digestOf(document).contentEquals(digest) }
+    for (millis in PAUSES_MS) {
+        if (answer == true) break
+        pause(millis)
+        answer = quietly { digestOf(document).contentEquals(digest) }
+    }
+    if (answer != true) Log.e(TAG, if (answer == null) "Could not read a file back" else "A file is not what was written")
+    return answer
 }
 
 /** Removes a [document] that the picker has created for nothing. An older file is not empty and stays. */
@@ -123,6 +154,9 @@ private fun <T> quietly(ask: () -> T): T? = try {
     ask()
 } catch (e: Exception) {
     Log.w(TAG, "A document did not answer", e)
+    null
+} catch (e: OutOfMemoryError) {
+    Log.w(TAG, "No memory to ask a document", e)
     null
 }
 

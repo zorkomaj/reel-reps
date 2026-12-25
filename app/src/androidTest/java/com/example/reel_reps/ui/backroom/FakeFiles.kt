@@ -43,6 +43,13 @@ class FakeDocuments : Documents {
     /** Loses the last byte of everything that is written, without an error. */
     @Volatile var shortens = false
     @Volatile var readingFails: Throwable? = null
+
+    /** Holds only a part of what was written until the app has waited once. */
+    @Volatile var takesInLater = false
+    private val takenInLater = ConcurrentHashMap<String, ByteArray>()
+
+    /** How long the app has waited, without any waiting here. */
+    val pauses: MutableList<Long> = Collections.synchronizedList(mutableListOf())
     @Volatile var heldWrite: CountDownLatch? = null
 
     fun uri(name: String): Uri = Uri.parse("content://test.documents/$name")
@@ -75,9 +82,17 @@ class FakeDocuments : Documents {
             }
 
             override fun close() {
-                if (!breaksOff) files[name] = toByteArray().let { if (shortens) it.copyOf(it.size - 1) else it }
+                if (breaksOff) return
+                val content = toByteArray()
+                if (takesInLater) takenInLater[name] = content
+                files[name] = if (shortens || takesInLater) content.copyOf(content.size - 1) else content
             }
         }
+    }
+
+    override suspend fun pause(millis: Long) {
+        pauses += millis
+        files += takenInLater
     }
 
     fun writes() = opened.filter { it.startsWith("write") }

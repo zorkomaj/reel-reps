@@ -74,6 +74,9 @@ private fun SavePlate(state: BackupState, noPicker: Boolean, vm: BackupViewModel
                 Outcome(savedText(state.name))
                 Contents(contents(state.summary, vm.zone))
             }
+            BackupState.Unchecked -> Problem(
+                "The backup was written, but could not be checked. Pick it below to see what is in it before you rely on it.",
+            )
             is BackupState.NotSaved -> Problem(failureText("Could not save the backup.", state.fileLeft, state.olderLost))
             else -> if (noPicker) Problem(NO_PICKER)
         }

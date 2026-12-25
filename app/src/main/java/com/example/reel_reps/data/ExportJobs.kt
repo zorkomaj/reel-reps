@@ -16,6 +16,9 @@ sealed interface ExportState {
     data object Idle : ExportState
     data object Writing : ExportState
     data class Written(val name: String?, val workouts: Int) : ExportState
+
+    /** Written, but it could not be read back. No success: the owner has to look at the file. */
+    data object Unchecked : ExportState
     data class NotWritten(val fileLeft: Boolean, val olderLost: Boolean) : ExportState
 }
 
@@ -39,6 +42,7 @@ class ExportJobs(
             val stored = documents.store(document) { exporter.export(it, fromMs, onlyLoggedHere, layout, zone) }
             _state.value = when (stored) {
                 is Stored.Done -> ExportState.Written(stored.name, stored.value)
+                Stored.Unchecked -> ExportState.Unchecked
                 is Stored.Failed -> ExportState.NotWritten(stored.fileLeft, stored.olderLost)
             }
         }
