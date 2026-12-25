@@ -182,7 +182,10 @@ class HevyImporterTest {
             row(exercise = "Anchor Row (Cable)", description = "windy", weight = "30", reps = "12"),
         )
 
-        assertEquals(ImportResult(workoutsAdded = 1, setsAdded = 3, skipped = 0), import(text))
+        assertEquals(
+            ImportResult(1, setsAdded = 3, skipped = 0, warnings = listOf("Stored as normal sets: 1 dropset")),
+            import(text),
+        )
 
         val imported = workouts.all().single()
         val workout = imported.workout
@@ -236,7 +239,7 @@ class HevyImporterTest {
             row(exercise = "Rope Climb", index = 0, weight = "-20", reps = "8"),
             row(exercise = "Rope Climb", index = 1, weight = "20", reps = "-8", distance = "-1.5"),
             row(exercise = "Rope Climb", index = 2, weight = "0", reps = "0"),
-            row(exercise = "Dead Hang", duration = "-45"),
+            row(exercise = "Dead Hang", reps = "", duration = "-45"),
         )
 
         assertEquals(
@@ -475,7 +478,7 @@ class HevyImporterTest {
         library("climb", "Rope Climb")
         val text = csv(
             row(exercise = "Rope Climb", index = 0, reps = "5"),
-            row(exercise = "Rope Climb", index = 1, duration = "30"),
+            row(exercise = "Rope Climb", index = 1, reps = "", duration = "30"),
             row(exercise = "Kettle Toss"),
         )
 
@@ -518,6 +521,104 @@ class HevyImporterTest {
         assertEquals(2, workouts.all().single().exercises.size)
     }
 
+    @Test
+    fun anAnswerToAnUnmatchedTitleWarnsOfWhatItLeavesOut() = runTest {
+        library("plank", "Plank", SetKind.TIMED)
+        val text = csv(
+            row(exercise = "Kettle Toss", index = 0, weight = "20", reps = "8", duration = "45"),
+            row(exercise = "Kettle Toss", index = 1, weight = "20", reps = "8", duration = "45"),
+        )
+        val warning = "Kettle Toss: weight and reps left out on 2 sets (timed exercise)"
+        assertEquals(emptyList<String>(), preview(text).warnings)
+
+        val existing = preview(text, mapOf("Kettle Toss" to Resolution.UseExisting("plank")))
+        assertEquals(listOf(warning), existing.warnings)
+        assertEquals(emptyList<String>(), existing.unmatchedTitles)
+        assertEquals(
+            listOf(TitleMatch("Kettle Toss", "plank", "Plank", SetKind.TIMED, MatchSource.ANSWER)),
+            existing.matches,
+        )
+
+        val custom = preview(text, mapOf("Kettle Toss" to Resolution.CreateCustom(MuscleGroup.CORE, SetKind.TIMED)))
+        assertEquals(listOf(warning), custom.warnings)
+        assertEquals(emptyList<String>(), custom.unmatchedTitles)
+        assertEquals(
+            listOf(TitleMatch("Kettle Toss", null, "Kettle Toss", SetKind.TIMED, MatchSource.ANSWER)),
+            custom.matches,
+        )
+        assertEquals("a preview writes nothing", listOf("plank"), exercises.observe("", null).first().map { it.id })
+    }
+
+    @Test
+    fun anAnswerThatReplacesAMatchWarnsForTheNewKind() = runTest {
+        library("climb", "Rope Climb")
+        library("plank", "Plank", SetKind.TIMED)
+        val text = csv(row(exercise = "Rope Climb", weight = "20", reps = "8", duration = "45"))
+
+        assertEquals(listOf("Rope Climb: duration left out on 1 set (weight exercise)"), preview(text).warnings)
+        val answered = preview(text, mapOf("Rope Climb" to Resolution.UseExisting("plank")))
+        assertEquals(listOf("Rope Climb: weight and reps left out on 1 set (timed exercise)"), answered.warnings)
+        assertEquals(listOf("plank"), answered.matches.map { it.exerciseId })
+    }
+
+    @Test
+    fun theImportDoesAndReportsWhatThePreviewSaid() = runTest {
+        library("climb", "Rope Climb")
+        library("plank", "Plank", SetKind.TIMED)
+        import(csv(row(title = "Old", exercise = "Plank", weight = "10", duration = "60")))
+        val text = csv(
+            row(title = "Old", exercise = "Plank", weight = "10", duration = "60"),
+            row(exercise = "Rope Climb", weight = "20", reps = "8", duration = "45", rpe = "8"),
+            row(exercise = "Kettle Toss", weight = "20", reps = "8"),
+            row(exercise = "kettle toss", weight = "-1", reps = "8"),
+            row(exercise = "Net Haul", weight = "20", reps = "8", duration = "30", type = "failure"),
+        )
+        val custom = Resolution.CreateCustom(MuscleGroup.CORE, SetKind.TIMED)
+        val answers = mapOf(
+            "Rope Climb" to Resolution.UseExisting("plank"),
+            "Kettle Toss" to custom,
+            "kettle toss" to custom,
+            "Net Haul" to Resolution.UseExisting("climb"),
+        )
+
+        val preview = preview(text, answers)
+        val result = import(text, answers)
+
+        assertEquals(
+            listOf(
+                "Rope Climb: weight and reps left out on 1 set (timed exercise)",
+                "Kettle Toss: weight and reps left out on 1 set (timed exercise)",
+                "kettle toss: reps left out on 1 set (timed exercise)",
+                "Net Haul: duration left out on 1 set (weight exercise)",
+                "RPE left out on 1 set",
+                "Stored as normal sets: 1 failure",
+                "Test Day, 9 Nov 2026 07:05, Kettle Toss, set 1: stored without any value",
+                "Test Day, 9 Nov 2026 07:05, kettle toss, set 1: negative weight left out",
+                "Test Day, 9 Nov 2026 07:05, kettle toss, set 1: stored without any value",
+            ),
+            preview.warnings,
+        )
+        assertEquals(ImportResult(workoutsAdded = 1, setsAdded = 4, skipped = 1, warnings = preview.warnings), result)
+        // The exercises and kinds that were stored are the ones that were announced.
+        val announced = preview.matches.filter { it.title != "Plank" }.map { it.exerciseName to it.kind }
+        assertEquals(announced, workouts.all().last().exercises.map { it.exercise.name to it.exercise.kind })
+        assertEquals(ImportResult(0, 0, skipped = 2), import(text, answers))
+    }
+
+    /** Hevy may write 0 in a cell it does not use, and so does this app's export. */
+    @Test
+    fun aZeroIsNotReportedAsLeftOut() = runTest {
+        library("climb", "Rope Climb")
+        library("plank", "Plank", SetKind.TIMED)
+        val text = csv(
+            row(exercise = "Rope Climb", weight = "20", reps = "8", distance = "0", duration = "0"),
+            row(exercise = "Plank", index = 0, weight = "0", reps = "0", duration = "60"),
+            row(exercise = "Plank", index = 1, weight = "0", reps = "1", duration = "60"),
+        )
+
+        assertEquals(listOf("Plank: reps left out on 1 set (timed exercise)"), preview(text).warnings)
+    }
+
     /** A finished workout of the app with one done set, a few seconds into a minute. */
     private suspend fun WorkoutRepository.logSessionAt(title: String, startMs: Long) {
         val id = start(null, title, startMs)
@@ -525,7 +626,8 @@ class HevyImporterTest {
         finish(id, startMs + 60 * 60_000)
     }
 
-    private suspend fun preview(text: String) = importer.preview(text, ZoneOffset.UTC)
+    private suspend fun preview(text: String, resolutions: Map<String, Resolution> = emptyMap()) =
+        importer.preview(text, ZoneOffset.UTC, resolutions)
 
     private suspend fun import(text: String, resolutions: Map<String, Resolution> = emptyMap()) =
         importer.import(text, ZoneOffset.UTC, resolutions)
@@ -561,7 +663,7 @@ class HevyImporterTest {
         index: Int = 0,
         type: String = "normal",
         weight: String = "",
-        reps: String = "",
+        reps: String = "5",
         distance: String = "",
         duration: String = "",
         superset: String = "",

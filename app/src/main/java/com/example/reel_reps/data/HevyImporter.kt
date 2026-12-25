@@ -26,12 +26,14 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-enum class MatchSource { ALIAS, NAME }
+/** [ANSWER] is a [Resolution], which goes before the other two. */
+enum class MatchSource { ALIAS, NAME, ANSWER }
 
 /** The exercise that a Hevy title was found to mean, and how. */
 data class TitleMatch(
     val title: String,
-    val exerciseId: String,
+    /** Null for a custom exercise that the import would create. */
+    val exerciseId: String?,
     val exerciseName: String,
     /** Decides which values of a set are stored. */
     val kind: SetKind,
@@ -50,13 +52,19 @@ data class ImportPreview(
     /** Titles that need a [Resolution] before the file can be imported. */
     val unmatchedTitles: List<String>,
     val matches: List<TitleMatch> = emptyList(),
-    /** What will be left out, in words. Says nothing yet of values an unmatched title may lose. */
+    /** What will be left out, in words. For a title in [unmatchedTitles] the lost values are not known yet. */
     val warnings: List<String> = emptyList(),
     /** New workouts during another one, which may be the same one renamed. They are imported too. */
     val overlapping: List<String> = emptyList(),
 )
 
-data class ImportResult(val workoutsAdded: Int, val setsAdded: Int, val skipped: Int)
+data class ImportResult(
+    val workoutsAdded: Int,
+    val setsAdded: Int,
+    val skipped: Int,
+    /** What was left out of the workouts that were added, in the words of [ImportPreview.warnings]. */
+    val warnings: List<String> = emptyList(),
+)
 
 /** [leftOut] counts negative values. */
 data class MeasurementsImportResult(val stored: Int, val leftOut: Int)
@@ -81,27 +89,34 @@ class HevyImporter(
 ) {
     private val exercises = ExerciseRepository(db)
 
-    /** Writes nothing. Throws [HevyCsvException] if the file cannot be read. */
-    suspend fun preview(text: String, zone: ZoneId): ImportPreview = withContext(Dispatchers.Default) {
+    /**
+     * Says what [import] would do with the same [resolutions], and writes nothing. Preview again when
+     * the owner has answered: the answers decide which values are left out. Throws like [import],
+     * except that a title without an answer is only listed.
+     */
+    suspend fun preview(
+        text: String,
+        zone: ZoneId,
+        resolutions: Map<String, Resolution> = emptyMap(),
+    ): ImportPreview = withContext(Dispatchers.Default) {
         val workouts = HevyCsv.parse(text, zone)
-        val library = Library(db.exerciseDao().all(), aliases())
-        val present = Present(db.workoutDao().spans(), zone)
-        val new = workouts.filterNot(present::has)
+        val plan = plan(workouts, zone, aliases(), resolutions)
         ImportPreview(
             workouts = workouts.size,
             sets = workouts.sumOf { it.setCount },
-            alreadyImported = workouts.size - new.size,
-            unmatchedTitles = new.titles().filter { library.match(it) == null },
-            matches = workouts.titles().mapNotNull(library::match),
-            warnings = importWarnings(new) { library.match(it)?.kind },
-            overlapping = new.mapNotNull(present::overlap),
+            alreadyImported = workouts.size - plan.new.size,
+            unmatchedTitles = plan.unmatchedTitles,
+            matches = workouts.titles().mapNotNull { title -> plan.targets[title]?.toMatch(title) },
+            warnings = plan.warnings,
+            overlapping = plan.overlapping,
         )
     }
 
     /**
      * Adds the workouts that are not there yet. [resolutions] go by Hevy title; one for a title that
      * has a match replaces the match. Throws [HevyCsvException] if the file cannot be read, and
-     * [IllegalArgumentException] if a title of a new workout has neither match nor resolution.
+     * [IllegalArgumentException] if a title of a new workout has neither match nor resolution, or if
+     * a resolution names an exercise that does not exist.
      */
     suspend fun import(text: String, zone: ZoneId, resolutions: Map<String, Resolution>): ImportResult =
         withContext(Dispatchers.Default) {
@@ -109,11 +124,18 @@ class HevyImporter(
             val aliases = aliases()
             writes.addAndAwait {
                 db.withTransaction {
-                    val present = Present(db.workoutDao().spans(), zone)
-                    val new = workouts.filterNot(present::has)
-                    val exerciseByTitle = resolve(new.titles(), aliases, resolutions)
-                    new.forEach { insert(it, exerciseByTitle) }
-                    ImportResult(new.size, new.sumOf { it.setCount }, skipped = workouts.size - new.size)
+                    val plan = plan(workouts, zone, aliases, resolutions)
+                    require(plan.unmatchedTitles.isEmpty()) {
+                        "Not yet known which exercise is meant by: ${plan.unmatchedTitles.joinToString()}"
+                    }
+                    val exerciseByTitle = exercisesFor(plan)
+                    plan.new.forEach { insert(it, exerciseByTitle) }
+                    ImportResult(
+                        workoutsAdded = plan.new.size,
+                        setsAdded = plan.new.sumOf { it.setCount },
+                        skipped = workouts.size - plan.new.size,
+                        warnings = plan.warnings,
+                    )
                 }
             }
         }
@@ -128,38 +150,44 @@ class HevyImporter(
             MeasurementsImportResult(stored = rows.size, leftOut = negative.size)
         }
 
-    private suspend fun resolve(
-        titles: List<String>,
+    /** The one place that decides what an import does, for [preview] and [import] alike. */
+    private suspend fun plan(
+        workouts: List<HevyWorkout>,
+        zone: ZoneId,
         aliases: Map<String, String>,
         resolutions: Map<String, Resolution>,
-    ): Map<String, ExerciseEntity> {
+    ): Plan {
+        val present = Present(db.workoutDao().spans(), zone)
+        val new = workouts.filterNot(present::has)
         val library = Library(db.exerciseDao().all(), aliases)
-        val found = titles.associateWith { title ->
-            when (val resolution = resolutions[title]) {
-                null -> library.match(title)?.let { library.byId[it.exerciseId] }
-                is Resolution.UseExisting -> requireNotNull(library.byId[resolution.exerciseId]) {
-                    "There is no exercise ${resolution.exerciseId} to use for \"$title\""
-                }
-                is Resolution.CreateCustom -> null
+        val targets = mutableMapOf<String, Target?>()
+        for (title in new.titles() + workouts.titles()) {
+            targets.getOrPut(title) {
+                val planned = targets.values.filterIsInstance<Target.Create>()
+                library.target(title, resolutions[title], planned)
             }
         }
-        val missing = found.filter { (title, exercise) -> exercise == null && title !in resolutions }.keys
-        require(missing.isEmpty()) { "Not yet known which exercise is meant by: ${missing.joinToString()}" }
-
-        val customs = library.customs.toMutableList()
-        return found.mapValues { (title, exercise) ->
-            exercise ?: customLike(title, resolutions.getValue(title) as Resolution.CreateCustom, customs)
-        }
+        return Plan(
+            new = new,
+            targets = targets,
+            unmatchedTitles = new.titles().filter { targets[it] == null },
+            warnings = importWarnings(new) { targets[it]?.kind },
+            overlapping = new.mapNotNull(present::overlap),
+        )
     }
 
-    /** One of [customs] that is exactly what is wanted, or else a new one, which is added to them. */
-    private suspend fun customLike(
-        title: String,
-        wanted: Resolution.CreateCustom,
-        customs: MutableList<ExerciseEntity>,
-    ): ExerciseEntity = customs.firstOrNull {
-        it.name.equals(title, ignoreCase = true) && it.grp == wanted.group && it.kind == wanted.kind
-    } ?: exercises.get(exercises.createCustom(title, wanted.group, wanted.kind))!!.also { customs += it }
+    /** The exercise of every title in a new workout. Creates the ones that are planned. */
+    private suspend fun exercisesFor(plan: Plan): Map<String, ExerciseEntity> {
+        val created = mutableMapOf<Target.Create, ExerciseEntity>()
+        return plan.new.titles().associateWith { title ->
+            when (val target = plan.targets.getValue(title)!!) {
+                is Target.Existing -> target.exercise
+                is Target.Create -> created.getOrPut(target) {
+                    exercises.get(exercises.createCustom(target.name, target.group, target.kind))!!
+                }
+            }
+        }
+    }
 
     private suspend fun insert(workout: HevyWorkout, exerciseByTitle: Map<String, ExerciseEntity>) {
         val workoutId = db.workoutDao().insert(
@@ -207,18 +235,67 @@ class HevyImporter(
     private fun List<HevyWorkout>.titles(): List<String> =
         flatMap { it.exercises }.map(HevyExercise::title).distinct()
 
+    private class Plan(
+        val new: List<HevyWorkout>,
+        /** By title, for the whole file. Null for a title that nothing is known about. */
+        val targets: Map<String, Target?>,
+        val unmatchedTitles: List<String>,
+        val warnings: List<String>,
+        val overlapping: List<String>,
+    )
+
+    /** The exercise that the sets of a title go to. */
+    private sealed interface Target {
+        val kind: SetKind
+
+        fun toMatch(title: String): TitleMatch
+
+        class Existing(val exercise: ExerciseEntity, private val source: MatchSource) : Target {
+            override val kind get() = exercise.kind
+
+            override fun toMatch(title: String) = TitleMatch(title, exercise.id, exercise.name, kind, source)
+        }
+
+        data class Create(val name: String, val group: MuscleGroup, override val kind: SetKind) : Target {
+            override fun toMatch(title: String) = TitleMatch(title, null, name, kind, MatchSource.ANSWER)
+        }
+    }
+
     /** Every exercise there is, custom ones included, to look Hevy's titles up in. */
     private class Library(all: List<ExerciseEntity>, private val aliases: Map<String, String>) {
-        val byId = all.associateBy { it.id }
+        private val byId = all.associateBy { it.id }
 
-        val customs = all.filter { it.isCustom }
+        private val customs = all.filter { it.isCustom }
 
         // Of equal names the first one counts, and a bundled exercise comes before a custom one.
         private val byName = all.sortedBy { it.isCustom }.asReversed().associateBy { it.name.lowercase() }
 
-        fun match(title: String): TitleMatch? {
-            byId[aliases[title]]?.let { return TitleMatch(title, it.id, it.name, it.kind, MatchSource.ALIAS) }
-            return byName[title.lowercase()]?.let { TitleMatch(title, it.id, it.name, it.kind, MatchSource.NAME) }
+        /** Null if there is neither an [answer] nor a match. [planned] are the exercises to be created so far. */
+        fun target(title: String, answer: Resolution?, planned: List<Target.Create>): Target? = when (answer) {
+            null -> match(title)
+            is Resolution.UseExisting -> Target.Existing(
+                requireNotNull(byId[answer.exerciseId]) {
+                    "There is no exercise ${answer.exerciseId} to use for \"$title\""
+                },
+                MatchSource.ANSWER,
+            )
+            is Resolution.CreateCustom -> custom(title, answer, planned)
+        }
+
+        private fun match(title: String): Target? =
+            byId[aliases[title]]?.let { Target.Existing(it, MatchSource.ALIAS) }
+                ?: byName[title.lowercase()]?.let { Target.Existing(it, MatchSource.NAME) }
+
+        /** A custom exercise that is already exactly what is wanted is used again, also a planned one. */
+        private fun custom(title: String, wanted: Resolution.CreateCustom, planned: List<Target.Create>): Target {
+            val existing = customs.firstOrNull {
+                it.name.equals(title, ignoreCase = true) && it.grp == wanted.group && it.kind == wanted.kind
+            }
+            return existing?.let { Target.Existing(it, MatchSource.ANSWER) }
+                ?: planned.firstOrNull {
+                    it.name.equals(title, ignoreCase = true) && it.group == wanted.group && it.kind == wanted.kind
+                }
+                ?: Target.Create(title, wanted.group, wanted.kind)
         }
     }
 

@@ -78,13 +78,13 @@ private fun HevySet.negativeValues(): List<String> = listOfNotNull(
     "distance".takeIf { (distanceKm ?: 0.0) < 0 },
 )
 
-/** The values that are left out only because of [kind]. */
+/** The values that are left out only because of [kind]. A zero says nothing, so nothing is lost with it. */
 private fun HevySet.discardedBy(kind: SetKind): List<String> {
     val kept = perf(kind)
     return listOfNotNull(
-        "weight".takeIf { (weightKg ?: -1.0) >= 0 && kept.weightKg == null },
-        "reps".takeIf { (reps ?: -1) >= 0 && kept.reps == null },
-        "duration".takeIf { (durationSec ?: -1) >= 0 && kept.durationSec == null },
+        "weight".takeIf { (weightKg ?: 0.0) > 0 && kept.weightKg == null },
+        "reps".takeIf { (reps ?: 0) > 0 && kept.reps == null },
+        "duration".takeIf { (durationSec ?: 0) > 0 && kept.durationSec == null },
     )
 }
 
