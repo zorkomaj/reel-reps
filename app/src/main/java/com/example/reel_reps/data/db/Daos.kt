@@ -22,6 +22,20 @@ interface ExerciseDao {
     @Query("SELECT * FROM exercise ORDER BY id")
     suspend fun all(): List<ExerciseEntity>
 
+    /** Without the archived ones. First those with a ticked set, latest first, then the rest by name. */
+    @Query(
+        """
+        SELECT e.id, e.name, e.grp, e.kind, MAX(s.doneAtMs) AS lastDoneAtMs
+        FROM exercise e
+        LEFT JOIN workout_exercise we ON we.exerciseId = e.id
+        LEFT JOIN set_entry s ON s.workoutExerciseId = we.id
+        WHERE e.archived = 0
+        GROUP BY e.id
+        ORDER BY lastDoneAtMs DESC, e.name COLLATE NOCASE, e.id
+        """,
+    )
+    fun observeByLastUse(): Flow<List<ExerciseChoice>>
+
     @Query("SELECT * FROM exercise WHERE id = :id")
     suspend fun get(id: String): ExerciseEntity?
 

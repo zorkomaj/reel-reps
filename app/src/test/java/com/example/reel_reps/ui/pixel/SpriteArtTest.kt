@@ -128,6 +128,9 @@ class SpriteArtTest {
             Icon.lure to (13 to 10), Icon.boot to (11 to 8), Icon.bucket to (12 to 9), Icon.bell to (10 to 4),
             Icon.pin to (8 to 8), Icon.tick to (12 to 9), Icon.back to (11 to 7),
             Icon.lock to (8 to 8), Icon.clock to (9 to 9), Icon.gear to (11 to 11),
+            // Drawn for the app, not in the spec.
+            Icon.up to (9 to 7), Icon.down to (9 to 7), Icon.cross to (7 to 7), Icon.glass to (9 to 9),
+            Icon.tape to (12 to 8), Icon.crateIn to (10 to 10), Icon.crateOut to (10 to 10),
         )
         assertEquals(Icon.entries.toSet(), sizes.keys)
         for ((icon, size) in sizes) {

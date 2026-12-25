@@ -21,7 +21,7 @@ import com.example.reel_reps.ui.pixel.pixelTile
 
 /** UI spec 3.0. The screen starts under the awning's last 20 units and ends 2 below the bar's edge. */
 private const val SCREEN_BELOW_AWNING_TOP = 48
-private const val SCREEN_ABOVE_NAVIGATION = 82
+internal const val SCREEN_ABOVE_NAVIGATION = 82
 
 @Composable
 fun statusBarHeight(): Dp = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }

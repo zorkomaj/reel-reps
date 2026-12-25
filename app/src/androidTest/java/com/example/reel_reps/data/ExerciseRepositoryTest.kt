@@ -66,6 +66,24 @@ class ExerciseRepositoryTest {
         )
     }
 
+    @Test
+    fun lastUsedComesFirstThenTheRestByName() = runTest {
+        val curl = exercises.createCustom("curl", MuscleGroup.ARMS, SetKind.WEIGHT_REPS)
+        val squat = exercises.createCustom("Squat", MuscleGroup.LEGS, SetKind.WEIGHT_REPS)
+        for (name in listOf("Dip", "bench", "Crunch")) exercises.createCustom(name, MuscleGroup.CORE, SetKind.TIMED)
+        db.exerciseDao().insertOrIgnore(
+            listOf(ExerciseEntity("old", "Old Press", MuscleGroup.CHEST, null, SetKind.WEIGHT_REPS, archived = true)),
+        )
+        val workouts = WorkoutRepository(db)
+        workouts.logSession(curl, NOW - 3 * DAY_MS, 10.0 to 10)
+        workouts.logSession(squat, NOW - 2 * DAY_MS, 80.0 to 10)
+        workouts.logSession(curl, NOW - DAY_MS, 10.0 to 10)
+
+        val listed = exercises.observeByLastUse().first()
+        assertEquals(listOf("curl", "Squat", "bench", "Crunch", "Dip"), listed.map { it.name })
+        assertEquals(listOf(true, true, false, false, false), listed.map { it.lastDoneAtMs != null })
+    }
+
     private suspend fun names(query: String, group: MuscleGroup?) =
         exercises.observe(query, group).first().map { it.name }
 }

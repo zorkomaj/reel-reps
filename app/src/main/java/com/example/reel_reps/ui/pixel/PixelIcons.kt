@@ -3,7 +3,10 @@ package com.example.reel_reps.ui.pixel
 import androidx.compose.ui.graphics.Color
 import java.util.concurrent.ConcurrentHashMap
 
-/** The icon grids of UI spec 5.5, under the spec's names. One character is one art pixel. */
+/**
+ * The icon grids of UI spec 5.5, under the spec's names, and the app's own [up] to [crateOut]. One
+ * character is one art pixel.
+ */
 enum class Icon(grid: String) {
     hut(
         """
@@ -239,6 +242,92 @@ enum class Icon(grid: String) {
         .wwwwwwwwww
         ..www......
         ...ww......
+        """,
+    ),
+    up(
+        """
+        ....w....
+        ...www...
+        ..wwwww..
+        .wwwwwww.
+        wwwwwwwww
+        ...www...
+        ...www...
+        """,
+    ),
+    down(
+        """
+        ...www...
+        ...www...
+        wwwwwwwww
+        .wwwwwww.
+        ..wwwww..
+        ...www...
+        ....w....
+        """,
+    ),
+    cross(
+        """
+        ww...ww
+        www.www
+        .wwwww.
+        ..www..
+        .wwwww.
+        www.www
+        ww...ww
+        """,
+    ),
+    glass(
+        """
+        ..wwww...
+        .ww..ww..
+        ww....ww.
+        w......w.
+        ww....ww.
+        .ww..ww..
+        ..wwwwww.
+        ......www
+        .......ww
+        """,
+    ),
+    tape(
+        """
+        .yyyyyy.....
+        yyaaaayy....
+        yaNNNNay....
+        yaNwwNay....
+        yaNwwNay....
+        yaNNNNay....
+        yyaaaayyyyyy
+        .yyyyyyyNyNy
+        """,
+    ),
+    crateIn(
+        """
+        ....bb....
+        ....bb....
+        ..bbbbbb..
+        ...bbbb...
+        nT..bb..Tn
+        nTT....TTn
+        nTTTTTTTTn
+        nNNNNNNNNn
+        nTTTTTTTTn
+        nnnnnnnnnn
+        """,
+    ),
+    crateOut(
+        """
+        ....oo....
+        ...oooo...
+        ..oooooo..
+        ....oo....
+        nT..oo..Tn
+        nTT.oo.TTn
+        nTTTTTTTTn
+        nNNNNNNNNn
+        nTTTTTTTTn
+        nnnnnnnnnn
         """,
     ),
     clock(

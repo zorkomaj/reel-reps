@@ -3,6 +3,7 @@ package com.example.reel_reps.data
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.data.db.AppDatabase
+import com.example.reel_reps.data.db.ExerciseChoice
 import com.example.reel_reps.data.db.ExerciseEntity
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,9 @@ class ExerciseRepository(db: AppDatabase) {
             .map { all -> all.filter { it.name.contains(wanted, ignoreCase = true) } }
             .flowOn(Dispatchers.Default)
     }
+
+    /** Every exercise to choose from: the latest used first, then the never used ones by name. */
+    fun observeByLastUse(): Flow<List<ExerciseChoice>> = dao.observeByLastUse()
 
     suspend fun get(id: String): ExerciseEntity? = dao.get(id)
 

@@ -199,3 +199,12 @@ data class DoneSetRow(
     val reps: Int?,
     val durationSec: Int?,
 )
+
+/** One exercise in the list to choose from. [lastDoneAtMs] is null if no set of it was ever ticked. */
+data class ExerciseChoice(
+    val id: String,
+    val name: String,
+    val grp: MuscleGroup,
+    val kind: SetKind,
+    val lastDoneAtMs: Long?,
+)
