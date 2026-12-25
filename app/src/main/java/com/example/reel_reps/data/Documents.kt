@@ -73,12 +73,13 @@ sealed interface Stored<out T> {
 /**
  * Fills a [document] that the picker has just created with what [write] writes, reads it back to
  * see that it holds just that, and returns what [write] returns. If the writing fails or the
- * document holds something else, it is deleted where its provider allows that.
+ * document holds something else, it is deleted where its provider allows that. A document that
+ * cannot be read back is kept.
  */
 suspend fun <T> Documents.store(document: Uri, write: suspend (OutputStream) -> T): Stored<T> {
     val sizeBefore = quietly { sizeOf(document) }
     var opened = false
-    suspend fun failed(): Stored.Failed {
+    fun failed(): Stored.Failed {
         // A picker may also hand over an older file. One that was not opened is still whole and must stay.
         val size = if (opened) 0 else quietly { sizeOf(document) }
         return Stored.Failed(
@@ -119,18 +120,23 @@ suspend fun <T> Documents.store(document: Uri, write: suspend (OutputStream) -> 
 private val PAUSES_MS = listOf(250L, 750L, 2_000L)
 
 /**
- * Whether [document] holds the content with this [digest], or null if it cannot be read. Not every
+ * Whether [document] holds the content with this [digest], or null if that is not certain. Not every
  * provider reports a write that went wrong, and some take the content in only after it was written.
+ * So one look that differs proves nothing, for example right after the provider was offline: only
+ * the last two together do.
  */
 private suspend fun Documents.holds(document: Uri, digest: ByteArray): Boolean? {
+    var previous: Boolean? = null
     var answer = quietly { digestOf(document).contentEquals(digest) }
     for (millis in PAUSES_MS) {
         if (answer == true) break
         pause(millis)
+        previous = answer
         answer = quietly { digestOf(document).contentEquals(digest) }
     }
-    if (answer != true) Log.e(TAG, if (answer == null) "Could not read a file back" else "A file is not what was written")
-    return answer
+    val holds = if (answer == false && previous != false) null else answer
+    if (holds != true) Log.e(TAG, if (holds == null) "Could not check a file" else "A file is not what was written")
+    return holds
 }
 
 /** Removes a [document] that the picker has created for nothing. An older file is not empty and stays. */

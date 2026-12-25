@@ -28,9 +28,13 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertFalse
+
+/** What the app finds when it reads a document. */
+enum class Look { RIGHT, DIFFERENT, UNREADABLE }
 
 /** Documents in memory, by name. A call on the main thread fails the test. */
 class FakeDocuments : Documents {
@@ -50,6 +54,9 @@ class FakeDocuments : Documents {
 
     /** How long the app has waited, without any waiting here. */
     val pauses: MutableList<Long> = Collections.synchronizedList(mutableListOf())
+
+    /** What the next reads find, one after the other. Without any left, a read finds what is there. */
+    val looks = ConcurrentLinkedQueue<Look>()
     @Volatile var heldWrite: CountDownLatch? = null
 
     fun uri(name: String): Uri = Uri.parse("content://test.documents/$name")
@@ -63,7 +70,12 @@ class FakeDocuments : Documents {
         val name = offMain(document)
         opened += "read $name"
         readingFails?.let { throw it }
-        return files[name]?.inputStream() ?: throw FileNotFoundException(name)
+        val content = files[name] ?: throw FileNotFoundException(name)
+        return when (looks.poll()) {
+            null, Look.RIGHT -> content.inputStream()
+            Look.DIFFERENT -> content.copyOf(content.size - 1).inputStream()
+            Look.UNREADABLE -> throw IOException("Offline")
+        }
     }
 
     override fun openToWrite(document: Uri): OutputStream {
@@ -129,8 +141,12 @@ class FakePicker : ActivityResultRegistryOwner {
 }
 
 /** Counts how often the app has been told of a restore. */
-class CountingContainer(database: String, documents: Documents) :
-    AppContainer(targetContext(), database, FakeRestAlarms(), FakeRestNotifier(), documents) {
+class CountingContainer(
+    database: String,
+    documents: Documents,
+    val alarms: FakeRestAlarms = FakeRestAlarms(),
+    val notifier: FakeRestNotifier = FakeRestNotifier(),
+) : AppContainer(targetContext(), database, alarms, notifier, documents) {
     val restores = AtomicInteger()
 
     override suspend fun onRestored() {
@@ -146,7 +162,8 @@ abstract class FilePageTest : PageTest() {
 
     override fun newContainer(database: String) = CountingContainer(database, documents)
 
-    protected val restores get() = (container as CountingContainer).restores.get()
+    protected val counting get() = container as CountingContainer
+    protected val restores get() = counting.restores.get()
 
     protected fun showWithPicker(page: SubPage) = compose.setContent {
         CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {

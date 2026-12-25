@@ -13,12 +13,14 @@ import androidx.compose.ui.test.performTouchInput
 import com.example.reel_reps.core.backup.BackupJson
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
+import com.example.reel_reps.core.rest.RestState
 import com.example.reel_reps.data.BackupJobs
 import com.example.reel_reps.data.BackupState
 import com.example.reel_reps.data.discard
 import com.example.reel_reps.data.isBusy
 import com.example.reel_reps.data.logExercise
 import com.example.reel_reps.data.logSession
+import com.example.reel_reps.data.setsOf
 import com.example.reel_reps.ui.shell.BackRoomPage
 import com.example.reel_reps.ui.shell.BackupPage
 import java.io.ByteArrayOutputStream
@@ -32,6 +34,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -413,7 +418,92 @@ class BackupScreenTest : FilePageTest() {
         assertEquals("older", text("older.json"))
     }
 
-    /** Where the rest timer is to be cancelled, as the app itself is wired. */
+    /** Saves a file whose four checks find [looks], and returns how that ended. */
+    private fun saveAndFind(vararg looks: Look): BackupState {
+        documents.looks += looks
+        documents.files["mine.json"] = ByteArray(0)
+        container.backupJobs.save(documents.uri("mine.json"))
+        waitUntil { !container.backupJobs.state.value.isBusy }
+        assertTrue("not all looks were taken", documents.looks.isEmpty())
+        return container.backupJobs.state.value
+    }
+
+    @Test
+    fun aBackupThatDiffersAndThenCannotBeReadIsKept() {
+        val ended = saveAndFind(Look.DIFFERENT, Look.DIFFERENT, Look.DIFFERENT, Look.UNREADABLE)
+        assertEquals(BackupState.Unchecked, ended)
+        assertEquals(1, BackupJson.decode(text("mine.json")).workouts.size)
+    }
+
+    /** Its provider may only just have come back, and not have taken everything in yet. */
+    @Test
+    fun aBackupThatCannotBeReadAndThenDiffersOnceIsKept() {
+        val ended = saveAndFind(Look.UNREADABLE, Look.UNREADABLE, Look.UNREADABLE, Look.DIFFERENT)
+        assertEquals(BackupState.Unchecked, ended)
+        assertEquals(1, BackupJson.decode(text("mine.json")).workouts.size)
+    }
+
+    @Test
+    fun aBackupThatStillDiffersAtTheLastTwoLooksIsDeleted() {
+        val ended = saveAndFind(Look.UNREADABLE, Look.UNREADABLE, Look.DIFFERENT, Look.DIFFERENT)
+        assertEquals(BackupState.NotSaved(fileLeft = false, olderLost = false), ended)
+        assertNoFile("mine.json")
+    }
+
+    /** A rest in a workout in progress, with all that it leaves outside the app. */
+    private fun startRest(): RestState = runBlocking {
+        val workout = container.workouts.start(null, "Evening", AT + 1)
+        val entry = container.workouts.logExercise(workout, bench, AT + 2, 60.0 to 8)
+        val set = container.workouts.setsOf(workout, entry).single().id
+        container.workoutWrites.addAndAwait { container.restTimer.start(600, entry, set) }
+        container.restTimer.state.value!!
+    }
+
+    private fun storedRest() = runBlocking {
+        container.workoutWrites.addAndAwait {} // what was queued before is done
+        container.database.metaDao().get("rest")
+    }
+
+    @Test
+    fun aRestoreEndsTheRunningRest() {
+        showBackup()
+        save("mine.json")
+        val rest = startRest()
+        counting.notifier.over = true // from the rest before
+        assertEquals(rest.endsAtMs, counting.alarms.atMs)
+        assertNotNull(counting.notifier.countdown)
+        assertNotNull(storedRest())
+
+        askToRestore("mine.json")
+        tap("Restore")
+        waitForRestored()
+        assertNull("the stored rest", storedRest())
+        assertNull("the rest", container.restTimer.state.value)
+        assertNull("the alarm", counting.alarms.atMs)
+        assertNull("the countdown", counting.notifier.countdown)
+        assertFalse("the end of the rest", counting.notifier.over)
+    }
+
+    @Test
+    fun aRestoreThatFailsLeavesTheRunningRestAlone() {
+        showBackup()
+        save("mine.json")
+        val rest = startRest()
+        val stored = storedRest()
+        assertNotNull(stored)
+        container.database.openHelper.writableDatabase
+            .execSQL("CREATE TRIGGER fail BEFORE DELETE ON routine BEGIN SELECT RAISE(ABORT, 'made up'); END")
+
+        askToRestore("mine.json")
+        tap("Restore")
+        waitFor(hasText("Nothing was changed."))
+        assertEquals(stored, storedRest())
+        assertEquals(rest, container.restTimer.state.value)
+        assertEquals(rest.endsAtMs, counting.alarms.atMs)
+        assertNotNull(counting.notifier.countdown)
+    }
+
+    /** As the app itself is wired. */
     @Test
     fun theContainerHearsOfARestoreButNotOfOneThatFailed() {
         showBackup()
