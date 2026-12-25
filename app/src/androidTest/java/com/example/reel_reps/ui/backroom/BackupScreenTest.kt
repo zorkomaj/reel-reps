@@ -195,7 +195,7 @@ class BackupScreenTest : FilePageTest() {
     fun aFileThatCannotBeUsedIsRefused() {
         val before = stored()
         documents.files["photo.jpg"] = byteArrayOf(-1, -40, -1, -32)
-        documents.files["newer.json"] = """{"format": 2}""".toByteArray()
+        documents.files["newer.json"] = """{"format": 3}""".toByteArray()
         documents.files["part.json"] = """{"format": 1, "createdAtMs": 5""".toByteArray()
         documents.files["huge.bin"] = ByteArray(33 * 1024 * 1024)
         showBackup()
