@@ -1,5 +1,8 @@
 package com.example.reel_reps.ui.journal
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.SemanticsMatcher
@@ -21,13 +24,20 @@ import com.example.reel_reps.core.game.Water
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.Outcome
 import com.example.reel_reps.core.logging.SetKind
+import com.example.reel_reps.core.roster.Roster
 import com.example.reel_reps.core.roster.Species
+import com.example.reel_reps.core.sprite.Fin
+import com.example.reel_reps.core.sprite.SpriteForm
+import com.example.reel_reps.core.sprite.SpriteSpec
+import com.example.reel_reps.core.sprite.Tone
 import com.example.reel_reps.data.DAY_MS
 import com.example.reel_reps.data.db.ExerciseEntity
 import com.example.reel_reps.data.db.FishCatchEntity
 import com.example.reel_reps.data.db.GameCastEntity
 import com.example.reel_reps.data.db.StepDayEntity
+import com.example.reel_reps.data.game.RoomGameReads
 import com.example.reel_reps.ui.PageTest
+import com.example.reel_reps.ui.pixel.AwningStripe
 import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.pixel.PixelGridProvider
@@ -36,6 +46,7 @@ import com.example.reel_reps.ui.shell.AppShell
 import com.example.reel_reps.ui.shell.FishPage
 import com.example.reel_reps.ui.shell.JournalRoute
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
@@ -371,5 +382,35 @@ class JournalTest : PageTest() {
         waitFor(hasText("The journal does not know this animal"))
         goBack()
         waitForSign("Today")
+    }
+
+    /** A roster entry that the generator cannot draw costs its picture, and no screen. */
+    @Test
+    fun anAnimalThatCannotBeDrawnLeavesItsPlaceEmpty() {
+        val fin = Fin(a = .3, b = .5, h = listOf(.1, .1), c = listOf(Tone.red))
+        val broken = common[0].copy(sprite = SpriteSpec(SpriteForm.seabass, fins = listOf(fin)))
+        val reads = RoomGameReads(
+            container.database, { Roster(listOf(broken, common[1])) }, System::currentTimeMillis, ZoneId::systemDefault,
+        )
+        catch(broken)
+        val journal = JournalViewModel(reads, Water.COAST)
+        val page = FishPageViewModel(reads, broken.id)
+        var open by mutableStateOf(false)
+        compose.setContent {
+            PixelGridProvider {
+                if (open) FishPageScreen(page, AwningStripe.Journal, onBack = {}) else JournalScreen(journal) { open = true }
+            }
+        }
+        val tile = tile("${broken.name}, Common")
+        waitFor(tile)
+        // Its neighbour is drawn after it, so by then it has failed.
+        waitUntil { coloursOf(uncaught(common[1].no)).first.size > 1 }
+        assertEquals(setOf(Pal.white), coloursOf(tile).first)
+
+        compose.onNode(tile).performClick()
+        waitForSign(broken.name)
+        assertStamp("Caught", "× 1")
+        compose.waitForIdle()
+        compose.onNode(isHeading() and hasText(broken.name)).assertIsDisplayed()
     }
 }

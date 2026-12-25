@@ -102,7 +102,7 @@ private val JournalSlot.look: SpriteLook
 /** Draws the whole water once, off the main thread, so that tiles are ready when they scroll in. */
 @Composable
 private fun DrawAhead(slots: List<JournalSlot>) = LaunchedEffect(slots) {
-    for (slot in slots) FishImages.fit(slot.species, FishBox.JOURNAL, slot.look)
+    for (slot in slots) FishImages.fitOrNull(slot.species, FishBox.JOURNAL, slot.look)
 }
 
 /** The plate at the right of the awning: UI spec 2.2. */

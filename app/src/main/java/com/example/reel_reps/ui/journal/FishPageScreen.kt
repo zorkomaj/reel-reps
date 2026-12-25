@@ -169,7 +169,7 @@ private fun stageImage(species: Species, caught: Boolean, shiny: Boolean): State
     val empty = remember { StageArt.frame(animal = null, shiny = false, seconds()).toImageBitmap() }
     return produceState(empty, species, caught, shiny, still, lifecycle) {
         val look = if (caught) SpriteLook(shiny = shiny) else SpriteLook(silhouette = Tone.navy)
-        val animal = FishImages.fit(species, FishBox.PAGE, look)
+        val animal = FishImages.fitOrNull(species, FishBox.PAGE, look)
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             do {
                 value = withContext(Dispatchers.Default) { StageArt.frame(animal, shiny, seconds()).toImageBitmap() }

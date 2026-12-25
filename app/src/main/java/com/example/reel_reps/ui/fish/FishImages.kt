@@ -21,6 +21,8 @@ import com.example.reel_reps.ui.pixel.PixelGrid
 import com.example.reel_reps.ui.pixel.PixelMap
 import com.example.reel_reps.ui.pixel.drawPixels
 import com.example.reel_reps.ui.pixel.toImageBitmap
+import com.example.reel_reps.ui.reveal.logWarning
+import com.example.reel_reps.ui.reveal.orNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -48,6 +50,8 @@ object FishImages {
         override fun removeEldestEntry(eldest: Map.Entry<Key, Drawing>) = size > KEPT
     }
 
+    private val failed = HashSet<Key>()
+
     /** The largest drawing that fits [box]. */
     suspend fun fit(species: Species, box: FishBox, look: SpriteLook = SpriteLook()): PixelMap =
         fitted(species, box, look).pixels
@@ -58,6 +62,25 @@ object FishImages {
 
     internal suspend fun fitted(species: Species, box: FishBox, look: SpriteLook): Drawing =
         drawing(Key(species.sprite, box, 0, look)) { Sprites.fit(species.sprite, box.w, box.h, look) }
+
+    /** Null if it cannot be drawn, which is logged once and not tried again. */
+    suspend fun fitOrNull(species: Species, box: FishBox, look: SpriteLook = SpriteLook()): PixelMap? =
+        fittedOrNull(species, box, look)?.pixels
+
+    internal suspend fun fittedOrNull(
+        species: Species,
+        box: FishBox,
+        look: SpriteLook,
+        warn: (String, Throwable?) -> Unit = ::logWarning,
+        draw: suspend () -> Drawing = { fitted(species, box, look) },
+    ): Drawing? {
+        val key = Key(species.sprite, box, 0, look)
+        if (synchronized(failed) { key in failed }) return null
+        val warnOnce = { message: String, cause: Throwable? ->
+            if (synchronized(failed) { failed.add(key) }) warn(message, cause)
+        }
+        return orNull("draw ${species.id}", warnOnce) { draw() }
+    }
 
     /** Null if it has yet to be drawn. */
     internal fun ready(species: Species, box: FishBox, look: SpriteLook): Drawing? = kept(Key(species.sprite, box, 0, look))
@@ -71,13 +94,16 @@ object FishImages {
     }
 }
 
-/** The animal in the middle of its [box], which stays empty until it is drawn. It says nothing to a screen reader. */
+/**
+ * The animal in the middle of its [box], which stays empty until it is drawn, and for good if it cannot be.
+ * It says nothing to a screen reader.
+ */
 @Composable
 fun FishSprite(species: Species, box: FishBox, look: SpriteLook = SpriteLook(), modifier: Modifier = Modifier) {
     val pixelPx = PixelGrid.spritePx(box.scale, LocalPixelMetrics.current.artPx)
     val image = key(species.sprite, box, look) {
         val drawing by produceState(FishImages.ready(species, box, look)) {
-            if (value == null) value = FishImages.fitted(species, box, look)
+            if (value == null) value = FishImages.fittedOrNull(species, box, look)
         }
         drawing?.image
     }
