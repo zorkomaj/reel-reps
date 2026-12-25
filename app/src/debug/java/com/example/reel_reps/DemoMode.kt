@@ -6,6 +6,10 @@ import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.records.ExerciseRecordsRoute
 import com.example.reel_reps.ui.records.RecordsRoute
 import com.example.reel_reps.ui.records.WorkoutDetailRoute
+import com.example.reel_reps.ui.shell.BackRoomPage
+import com.example.reel_reps.ui.shell.ExercisesPage
+import com.example.reel_reps.ui.shell.RoutinePage
+import com.example.reel_reps.ui.shell.RoutinesPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -47,10 +51,15 @@ object DemoMode {
                         "workout-kinds" -> DemoWorkouts.otherKinds(it)
                         "records" -> DemoRecords.sample(it)
                         "exercise-records", "history", "workout-detail" -> DemoRecords.sampleAndMixedDay(it)
+                        "backroom", "picker", "routines", "routine-editor" -> DemoRoutines.threeDays(it)
                     }
                 }
             },
             openPage = when (value) {
+                "backroom" -> ({ BackRoomPage })
+                "picker" -> ({ ExercisesPage })
+                "routines" -> ({ RoutinesPage })
+                "routine-editor" -> ({ RoutinePage(DemoRoutines.FIRST_ID) })
                 "exercise-records" -> ({ ExerciseRecordsRoute(DemoRecords.LAT_PULLDOWN) })
                 "history" -> ({ RecordsRoute(history = true) })
                 "workout-detail" -> ({ WorkoutDetailRoute(DemoRecords.newestWorkout(it)) })

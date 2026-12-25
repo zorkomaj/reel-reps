@@ -1,0 +1,136 @@
+package com.example.reel_reps.ui.shell
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.composable
+import androidx.navigation.toRoute
+import com.example.reel_reps.AppContainer
+import com.example.reel_reps.ui.backroom.AboutScreen
+import com.example.reel_reps.ui.backroom.BackRoomScreen
+import com.example.reel_reps.ui.exercises.ExercisePickerScreen
+import com.example.reel_reps.ui.exercises.ExercisePickerViewModel
+import com.example.reel_reps.ui.exercises.ExercisesScreen
+import com.example.reel_reps.ui.pixel.AwningStripe
+import com.example.reel_reps.ui.routines.RoutineEditorScreen
+import com.example.reel_reps.ui.routines.RoutineEditorViewModel
+import com.example.reel_reps.ui.routines.RoutinesScreen
+import com.example.reel_reps.ui.routines.RoutinesViewModel
+import com.example.reel_reps.ui.workout.WorkoutViewModel
+import kotlinx.serialization.Serializable
+
+/** A page below one of the five screens. Back goes one level up. */
+sealed interface SubPage
+
+@Serializable data object BackRoomPage : SubPage
+@Serializable data object AboutPage : SubPage
+@Serializable data object ExercisesPage : SubPage
+@Serializable data object RoutinesPage : SubPage
+@Serializable data object NewRoutinePage : SubPage
+@Serializable data class RoutinePage(val routineId: Long) : SubPage
+
+/** Picks an exercise for the routine editor directly below. */
+@Serializable internal data object AddToRoutinePage : SubPage
+
+/** Picks an exercise for the Workout screen directly below. */
+@Serializable internal data object AddToWorkoutPage : SubPage
+@Serializable internal data class SwapInWorkoutPage(val workoutExerciseId: Long) : SubPage
+
+/** The pages of Today, and those of the Workout screen, which work on its [workout]. */
+internal fun NavGraphBuilder.subPages(
+    container: AppContainer,
+    navController: NavHostController,
+    workout: WorkoutViewModel,
+    openPage: (SubPage) -> Unit,
+) {
+    /** Only the page on screen can be left, so a second tap does not leave the one below as well. */
+    fun leave(page: NavBackStackEntry): Boolean =
+        page.lifecycle.currentState == Lifecycle.State.RESUMED && navController.popBackStack()
+
+    composable<BackRoomPage> { entry ->
+        BackRoomScreen(
+            stripe = AwningStripe.Today,
+            onBack = { leave(entry) },
+            onRoutines = { openPage(RoutinesPage) },
+            onExercises = { openPage(ExercisesPage) },
+            onAbout = { openPage(AboutPage) },
+        )
+    }
+    composable<AboutPage> { entry -> AboutScreen(AwningStripe.Today, onBack = { leave(entry) }) }
+    composable<ExercisesPage> { entry ->
+        ExercisesScreen(pickerViewModel(container), AwningStripe.Today, onBack = { leave(entry) })
+    }
+    composable<RoutinesPage> { entry ->
+        RoutinesScreen(
+            vm = viewModel(factory = RoutinesViewModel.factory(container)),
+            stripe = AwningStripe.Today,
+            onOpen = { id -> openPage(if (id == null) NewRoutinePage else RoutinePage(id)) },
+            onBack = { leave(entry) },
+        )
+    }
+    composable<NewRoutinePage> { entry -> Editor(container, null, openPage) { leave(entry) } }
+    composable<RoutinePage> { entry ->
+        Editor(container, remember(entry) { entry.routineId() }, openPage) { leave(entry) }
+    }
+    composable<AddToRoutinePage> { entry ->
+        val below = navController.below(entry)
+        // The editor's own, made here only if the system ended the app while this page was open.
+        val editor: RoutineEditorViewModel = viewModel(
+            viewModelStoreOwner = below,
+            factory = remember(below) { RoutineEditorViewModel.factory(container, below.routineId()) },
+        )
+        ExercisePickerScreen(
+            vm = pickerViewModel(container),
+            title = "Add exercise",
+            stripe = AwningStripe.Today,
+            onPicked = { if (leave(entry)) editor.add(it) },
+            onBack = { leave(entry) },
+        )
+    }
+    composable<AddToWorkoutPage> { entry ->
+        ExercisePickerScreen(
+            vm = pickerViewModel(container),
+            title = "Add exercise",
+            stripe = AwningStripe.Workout,
+            onPicked = { if (leave(entry)) workout.addExercise(it) },
+            onBack = { leave(entry) },
+        )
+    }
+    composable<SwapInWorkoutPage> { entry ->
+        val swapFor = remember(entry) { entry.toRoute<SwapInWorkoutPage>().workoutExerciseId }
+        ExercisePickerScreen(
+            vm = pickerViewModel(container),
+            title = "Swap machine",
+            stripe = AwningStripe.Workout,
+            onPicked = { if (leave(entry)) workout.swap(swapFor, it) },
+            onBack = { leave(entry) },
+        )
+    }
+}
+
+@Composable
+private fun Editor(container: AppContainer, routineId: Long?, openPage: (SubPage) -> Unit, onBack: () -> Unit) =
+    RoutineEditorScreen(
+        vm = viewModel(factory = RoutineEditorViewModel.factory(container, routineId)),
+        stripe = AwningStripe.Today,
+        onAddExercise = { openPage(AddToRoutinePage) },
+        onBack = onBack,
+    )
+
+/** Null for the editor of a new routine. */
+private fun NavBackStackEntry.routineId(): Long? =
+    if (destination.hasRoute<RoutinePage>()) toRoute<RoutinePage>().routineId else null
+
+@Composable
+private fun pickerViewModel(container: AppContainer): ExercisePickerViewModel =
+    viewModel(factory = ExercisePickerViewModel.factory(container))
+
+/** Kept, because on the way out the page is composed once more with another one below it. */
+@Composable
+private fun NavHostController.below(page: NavBackStackEntry): NavBackStackEntry =
+    remember(page) { checkNotNull(previousBackStackEntry) { "Nothing below ${page.destination.route}" } }

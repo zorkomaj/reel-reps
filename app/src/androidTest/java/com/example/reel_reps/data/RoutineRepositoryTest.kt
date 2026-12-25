@@ -78,6 +78,15 @@ class RoutineRepositoryTest {
         assertEquals(listOf(squat to 2, bench to 4), content(routineId))
     }
 
+    @Test
+    fun aCopysNameStaysWithinTheLimit() = runTest {
+        routines.duplicate(routines.create("Push day at the gym"))
+        assertEquals("Push day at t (copy)", names().last())
+        assertEquals(RoutineRepository.MAX_NAME_LENGTH, names().last().length)
+        routines.duplicate(routines.create("Legs"))
+        assertEquals("Legs (copy)", names().last())
+    }
+
     private suspend fun all(): List<RoutineWithExercises> = routines.observeAll().first()
 
     private suspend fun names() = all().map { it.routine.name }

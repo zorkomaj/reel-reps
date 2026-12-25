@@ -287,6 +287,24 @@ class DemoModeTest {
         }
     }
 
+    @Test
+    fun everyPageHasADemo() {
+        val expected = listOf(
+            "backroom" to "Back room",
+            "picker" to "Exercises",
+            "routines" to "Routines",
+            "routine-editor" to "Edit routine",
+        )
+        for ((demo, title) in expected) {
+            launch(demo).use { scenario ->
+                waitForCentreButton("Start workout")
+                compose.waitUntil(20_000) { title in texts(isHeading()) }
+                assertEquals("selected for $demo", true, "Today" in selectedDestinations())
+                assertWorksOn(DemoMode.DATABASE_NAME, scenario.activity())
+            }
+        }
+    }
+
     /** The centre button counts too: it carries the same selected state as the four tabs. */
     private fun selectedDestinations(): List<String> =
         texts(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true) and !isChoiceWithinAScreen)

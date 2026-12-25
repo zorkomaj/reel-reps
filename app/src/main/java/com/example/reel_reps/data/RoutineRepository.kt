@@ -25,10 +25,10 @@ class RoutineRepository(private val db: AppDatabase) {
     /** Workouts done with the routine stay, without a routine. */
     suspend fun delete(id: Long) = dao.delete(id)
 
-    /** Puts a copy at the end of the list. */
+    /** Puts a copy at the end of the list. Its name is cut where the addition would make it too long. */
     suspend fun duplicate(id: Long): Long = db.withTransaction {
         val original = requireNotNull(dao.get(id)) { "No routine $id" }
-        val copyId = create("${original.name} (copy)")
+        val copyId = create(original.name.take(MAX_NAME_LENGTH - COPY.length).trimEnd() + COPY)
         dao.insertExercises(dao.exercises(id).map { it.copy(id = 0, routineId = copyId) })
         copyId
     }
@@ -61,5 +61,12 @@ class RoutineRepository(private val db: AppDatabase) {
         val routineId = create(name)
         setExercises(routineId, items)
         routineId
+    }
+
+    companion object {
+        /** What fits on the awning's sign. */
+        const val MAX_NAME_LENGTH = 20
+
+        private const val COPY = " (copy)"
     }
 }

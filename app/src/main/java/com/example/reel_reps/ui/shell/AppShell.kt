@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -67,6 +68,9 @@ private val Dest.route: Any
         Dest.RECORDS -> RecordsRoute()
     }
 
+private val NavBackStackEntry.dest: Dest?
+    get() = Dest.entries.firstOrNull { destination.hasRoute(it.route::class) }
+
 /**
  * The five screens with everything around them. [openAt] is shown first; back still leads to Today.
  * [openPage] names the route of a page to open on top of it.
@@ -77,8 +81,12 @@ fun AppShell(container: AppContainer, openAt: Dest = Dest.TODAY, openPage: (susp
     val scope = rememberCoroutineScope()
     val navigator = remember(navController, scope) { Navigator(navController, scope) }
     val entry by navController.currentBackStackEntryAsState()
-    val current = Dest.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true }
-        ?: if (entry?.destination?.isInRecords() == true) Dest.RECORDS else Dest.TODAY
+    // On a page below a screen, that screen stays the chosen one, as on the mockup's Fish page. Only
+    // the Workout's pages have it directly below; every other page belongs to Records or to Today.
+    val current = entry?.dest
+        ?: Dest.RECORDS.takeIf { entry?.destination?.isInRecords() == true }
+        ?: navController.previousBackStackEntry?.dest
+        ?: Dest.TODAY
 
     Box(Modifier.fillMaxSize().sandGround()) {
         Screens(container, navController, navigator)
@@ -136,12 +144,15 @@ private fun Screens(container: AppContainer, navController: NavHostController, n
         composable<WorkoutRoute> {
             WorkoutScreen(
                 vm = workout,
-                onPickExercise = {}, // There is no exercise picker yet.
+                onPickExercise = { swapFor ->
+                    navigator.openPage(if (swapFor == null) AddToWorkoutPage else SwapInWorkoutPage(swapFor))
+                },
                 onFinished = { navigator.open(Dest.TODAY) },
             )
         }
         composable<AquariumRoute> { ClosedKioskScreen("Aquarium", AwningStripe.Aquarium) }
         recordsScreens(container, navController, navigator::openPage)
+        subPages(container, navController, workout, navigator::openPage)
     }
 }
 
