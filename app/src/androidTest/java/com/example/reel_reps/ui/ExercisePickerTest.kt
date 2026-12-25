@@ -1,5 +1,7 @@
 package com.example.reel_reps.ui
 
+import android.os.SystemClock
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -120,8 +122,9 @@ class ExercisePickerTest : PageTest() {
         tap("Chest")
         tap("+ New exercise")
         field("Name").performTextInput("  Pec Machine ")
-        tap("Timed hold")
-        tap("Create")
+        tapAtRest("Timed hold")
+        button("Timed hold").assertIsSelected()
+        tapAtRest("Create")
         waitForSign("Test day")
         waitUntil { exercisesOf(workoutId).size == 2 }
         val made = runBlocking { container.exercises.get(exercisesOf(workoutId).last())!! }
@@ -129,6 +132,23 @@ class ExercisePickerTest : PageTest() {
         assertEquals(MuscleGroup.CHEST, made.grp)
         assertEquals(SetKind.TIMED, made.kind)
         assertTrue(made.isCustom)
+    }
+
+    /** The keyboard moves the form up, and a tap that was aimed before can land beside its button. */
+    private fun waitForRest(text: String) {
+        var place = Rect.Zero
+        var since = 0L
+        waitUntil {
+            val now = button(text).fetchSemanticsNode().boundsInRoot
+            if (now != place) since = SystemClock.uptimeMillis()
+            place = now
+            SystemClock.uptimeMillis() - since >= 500
+        }
+    }
+
+    private fun tapAtRest(text: String) {
+        waitForRest(text)
+        tap(text)
     }
 
     private fun openAddExercise() {
@@ -153,11 +173,11 @@ class ExercisePickerTest : PageTest() {
     fun aNameMustBeThereAndNewAndAGroupPicked() {
         showLibrary()
         tap("+ New exercise")
-        tap("Create")
+        tapAtRest("Create")
         assertMarked("Name")
         compose.onNode(hasText("Pick a muscle group.")).assertExists()
         field("Name").performTextInput("bench press ")
-        tap("Create")
+        tapAtRest("Create")
         assertMarked("Name")
         compose.onNode(hasText("You already have one with this name.")).assertExists()
         assertEquals(4, runBlocking { container.exercises.observe("", null).first() }.size)
@@ -286,7 +306,7 @@ class ExercisePickerTest : PageTest() {
         compose.waitForIdle()
         compose.onNode(isHeading() and hasText("Bench Press")).assertExists()
         field("Machine settings").performTextReplacement("Seat 2")
-        tap("Save")
+        tapAtRest("Save")
         drainWrites()
         val stored = runBlocking { listOf(bench, row).map { container.exercises.get(it)!! } }
         assertEquals(listOf(60 to "Seat 2", 300 to "Seat 9"), stored.map { it.restSec to it.settingsNote })
@@ -319,7 +339,8 @@ class ExercisePickerTest : PageTest() {
         openAddExercise()
         tap("+ New exercise")
         field("Name").performTextInput("Pec Machine")
-        tap("Chest")
+        tapAtRest("Chest")
+        button("Chest").assertIsSelected()
         doubleTap("Create")
         waitForSign("Test day")
         waitUntil { exercisesOf(workoutId).size > 1 }
@@ -335,7 +356,7 @@ class ExercisePickerTest : PageTest() {
         waitFor(hasContentDescription("Machine settings"))
         field("Machine settings").performTextInput("x".repeat(45))
         field("Machine settings").assert(hasText("x".repeat(40)))
-        tap("Save")
+        tapAtRest("Save")
         drainWrites()
         assertEquals("x".repeat(40), runBlocking { container.exercises.get(bench)!! }.settingsNote)
     }
