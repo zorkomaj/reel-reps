@@ -1,5 +1,8 @@
 package com.example.reel_reps.ui.workout
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -115,6 +118,21 @@ fun NotSavedDialog(onDismiss: () -> Unit) = PixelMenu(
     dismissText = "OK",
     onDismiss = onDismiss,
 )
+
+/** Says what the notifications are for before Android asks. The rest runs with either answer. */
+@Composable
+fun NotificationsDialog(onAnswered: () -> Unit) {
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onAnswered() }
+    PixelDialog(
+        title = "Rest notifications?",
+        message = "They count down your rest and tell you when it is over while the app is closed. " +
+            "They make no sound. Android asks you next.",
+        confirmText = "Allow",
+        onConfirm = { request.launch(Manifest.permission.POST_NOTIFICATIONS) },
+        dismissText = "Not now",
+        onDismiss = onAnswered,
+    )
+}
 
 /** One line about the machine. It stands high, so that the keyboard does not reach it. */
 @Composable

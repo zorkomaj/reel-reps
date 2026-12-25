@@ -181,6 +181,49 @@ class DemoModeTest {
         }
     }
 
+    private fun notificationTap() = intent(null).putExtra("open_workout", true)
+
+    @Test
+    fun aTapOnTheNotificationOpensTheWorkout() {
+        ActivityScenario.launch<MainActivity>(notificationTap()).use {
+            assertShows("Real workout", "Workout in progress", AppContainer.DATABASE_NAME)
+        }
+        ActivityScenario.launch<MainActivity>(intent(null)).use { scenario ->
+            waitForCentreButton("Workout in progress")
+            val activity = scenario.activity()
+            compose.onNodeWithText("Records").performClick()
+            startOverIt(notificationTap())
+            compose.waitUntil(20_000) { "Real workout" in texts(isHeading()) }
+            assertSame(activity, resumed())
+        }
+    }
+
+    /** The page lies over the Workout screen, which stays the chosen one in the bar. */
+    @Test
+    fun aTapOnTheNotificationLeavesAPageOfTheWorkout() {
+        ActivityScenario.launch<MainActivity>(notificationTap()).use {
+            compose.waitUntil(20_000) { "Real workout" in texts(isHeading()) }
+            compose.onNodeWithText("+ Add exercise").performClick()
+            compose.waitUntil(20_000) { texts(isHeading()).let { it.isNotEmpty() && "Real workout" !in it } }
+            startOverIt(notificationTap())
+            compose.waitUntil(20_000) { "Real workout" in texts(isHeading()) }
+        }
+    }
+
+    @Test
+    fun aTapOnAnOldNotificationOnlyOpensTheApp() {
+        runBlocking { real.workouts.delete(workoutId) }
+        ActivityScenario.launch<MainActivity>(notificationTap()).use {
+            assertShows("Today", "Start workout", AppContainer.DATABASE_NAME)
+        }
+    }
+
+    @Test
+    fun aTapOnTheNotificationReplacesARunningDemo() = replaces(intent("journal"), notificationTap()) {
+        compose.waitUntil(20_000) { "Real workout" in texts(isHeading()) }
+        assertShows("Real workout", "Workout in progress", AppContainer.DATABASE_NAME)
+    }
+
     @Test
     fun theRestDemoShowsARestInsideTheAppOnly() {
         launch("workout-rest").use {

@@ -19,12 +19,12 @@ class ManifestTest {
         assertFalse((info.requestedPermissions ?: emptyArray()).contains(android.Manifest.permission.INTERNET))
     }
 
-    /** The rest timer's one and nothing for a restart of the phone, which ends a rest. */
+    /** The rest timer's two and nothing for a restart of the phone, which ends a rest. */
     @Test
-    fun requestsExactAlarmsOnly() {
+    fun requestsExactAlarmsAndNotificationsOnly() {
         val info = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS)
         assertEquals(
-            setOf(android.Manifest.permission.USE_EXACT_ALARM),
+            setOf(android.Manifest.permission.USE_EXACT_ALARM, android.Manifest.permission.POST_NOTIFICATIONS),
             info.requestedPermissions.orEmpty().filter { it.startsWith("android.permission.") }.toSet(),
         )
     }

@@ -46,7 +46,9 @@ import com.example.reel_reps.ui.workout.WorkoutViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -73,10 +75,16 @@ private val NavBackStackEntry.dest: Dest?
 
 /**
  * The five screens with everything around them. [openAt] is shown first; back still leads to Today.
- * [openPage] names the route of a page to open on top of it.
+ * [openPage] names the route of a page to open on top of it. Each of [workoutRequests] opens the Workout
+ * screen, unless there is no workout in progress.
  */
 @Composable
-fun AppShell(container: AppContainer, openAt: Dest = Dest.TODAY, openPage: (suspend (AppContainer) -> Any)? = null) {
+fun AppShell(
+    container: AppContainer,
+    openAt: Dest = Dest.TODAY,
+    openPage: (suspend (AppContainer) -> Any)? = null,
+    workoutRequests: Flow<Unit> = emptyFlow(),
+) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
     val navigator = remember(navController, scope) { Navigator(navController, scope) }
@@ -104,6 +112,17 @@ fun AppShell(container: AppContainer, openAt: Dest = Dest.TODAY, openPage: (susp
             withContext(Dispatchers.Main) { navigator.openPage(openPage(container)) }
         }
         opened = true
+    }
+
+    LaunchedEffect(workoutRequests) {
+        workoutRequests.collect {
+            if (container.workouts.observeInProgress().first() == null) return@collect
+            withContext(Dispatchers.Main) {
+                // Opening the screen that is shown would close its dialogs and lose the owner's place. A
+                // page on top of it is not that screen.
+                if (navController.currentBackStackEntry?.dest != Dest.WORKOUT) navigator.open(Dest.WORKOUT)
+            }
+        }
     }
 }
 

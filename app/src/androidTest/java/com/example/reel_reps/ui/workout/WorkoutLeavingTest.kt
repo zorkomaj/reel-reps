@@ -371,6 +371,8 @@ class WorkoutLeavingTest {
         for (left in listOf(2, 1)) {
             openOptions("1")
             button("Remove set").performClick()
+            // Behind an open menu there are no ticks at all, so the one that stays has to be back.
+            waitFor(tick("$left"))
             waitUntil { compose.onAllNodes(tick("${left + 1}")).fetchSemanticsNodes().isEmpty() }
         }
         openOptions("1")
@@ -560,6 +562,24 @@ class WorkoutLeavingTest {
         compose.waitForIdle()
         assertEquals(before, compose.onNode(heading).fetchSemanticsNode().boundsInRoot.top)
         compose.onNode(row).assertDoesNotExist()
+    }
+
+    @Test
+    fun asksOnceWhetherItMayShowNotifications() {
+        notifier.allowed = false
+        show()
+        compose.onNodeWithText("Rest notifications?").assertDoesNotExist()
+        compose.onNode(tick("1")).performClick()
+        waitFor(hasText("Rest notifications?"))
+        button("Allow").assertIsDisplayed()
+        button("Not now").performClick()
+        waitUntil { !shows("Rest notifications?") }
+        compose.onNodeWithText("Reel in").assertIsDisplayed()
+        compose.onNode(tick("2")).performClick()
+        waitFor(tick("2") and isOn())
+        runBlocking { writes.addAndAwait {} }
+        compose.waitForIdle()
+        compose.onNodeWithText("Rest notifications?").assertDoesNotExist()
     }
 
     @Test

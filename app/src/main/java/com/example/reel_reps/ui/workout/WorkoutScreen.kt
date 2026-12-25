@@ -189,6 +189,8 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
         }
         Open.NotSaved -> NotSavedDialog { open = null }
     }
+    val asking by vm.askAboutNotifications.collectAsStateWithLifecycle()
+    if (asking && open == null && !leaving) NotificationsDialog(vm::notificationsAnswered)
 }
 
 @Composable
