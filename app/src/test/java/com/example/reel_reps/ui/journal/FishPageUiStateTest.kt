@@ -46,7 +46,7 @@ class FishPageUiStateTest {
         assertNull(page.trophyStamp)
         assertNull(page.about)
         assertEquals(
-            listOf(Fact("Water", "The Coast"), Fact("Bites on", "any chest set"), Fact("Typical length", "about 34 cm TL")),
+            listOf(Fact("Water", "The Coast"), Fact("Bites on", "any chest set"), Fact("Typical length", "about 34 cm")),
             page.facts,
         )
     }
@@ -81,7 +81,16 @@ class FishPageUiStateTest {
         assertEquals("4.5 cm", cmText(45))
         assertEquals("4 cm", cmText(40))
         assertEquals("0.8 cm", cmText(8))
-        assertEquals("12 cm CW", typicalText(species(typicalMm = 120, measure = "CW", basis = TypicalBasis.PUBLISHED)))
+    }
+
+    @Test
+    fun onlyAMeasureOtherThanTheTotalLengthIsNamed() {
+        fun typical(measure: String, basis: TypicalBasis) = typicalText(species(typicalMm = 120, measure = measure, basis = basis))
+        assertEquals("12 cm", typical("TL", TypicalBasis.PUBLISHED))
+        assertEquals("about 12 cm", typical("TL", TypicalBasis.ESTIMATED))
+        assertEquals("12 cm CW", typical("CW", TypicalBasis.PUBLISHED))
+        assertEquals("about 12 cm CW", typical("CW", TypicalBasis.ESTIMATED))
+        assertEquals("35 cm", page(caughtFish(species(measure = "TL"))).facts.first().value)
         assertEquals("35 cm CW", page(caughtFish(species(measure = "CW"))).facts.first().value)
     }
 

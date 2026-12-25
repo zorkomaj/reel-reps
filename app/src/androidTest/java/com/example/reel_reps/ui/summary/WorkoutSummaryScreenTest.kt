@@ -121,9 +121,9 @@ class WorkoutSummaryScreenTest : PageTest() {
 
         assertShown(plate("Your bests"))
         assertShown(hasText("New record"))
-        assertShown(row(EXERCISE, "50 × 8"))
+        assertShown(row(EXERCISE, "50 kg × 8"))
         assertShown(hasText("Beat your best"))
-        assertShown(row(EXERCISE, "47.5 × 8"))
+        assertShown(row(EXERCISE, "47.5 kg × 8"))
         assertShown(hasText("1 set matched your best"))
 
         assertShown(plate("Caught") and hasText("2"))

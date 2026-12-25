@@ -164,7 +164,8 @@ private fun EmptyPlace(place: Int, onClick: () -> Unit) {
                 notchedOutline(if (focused) Pal.navy else Pal.clay, 2)
                 box(Pal.peach, 0, 0)
                 drawRect(Pal.tan, size = Size(size.width, 4.dp.toPx()))
-            },
+            }
+            .padding(bottom = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         PixelText("+", PixelType.l.copy(color = Pal.brown), Modifier.clearAndSetSemantics {}, maxLines = 1)

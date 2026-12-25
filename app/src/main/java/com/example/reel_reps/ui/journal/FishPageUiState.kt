@@ -60,11 +60,8 @@ fun fishPageUiState(
 }
 
 private fun caughtFacts(fish: FishDetail, hiddenOpen: Boolean, today: LocalDate): List<Fact> {
-    // A plain total length is what anyone takes a length for. Any other says what was measured.
-    val measure = fish.species.measure
-    val best = cmText(fish.tally.bestMm) + if (measure == "TL") "" else " $measure"
     return listOfNotNull(
-        Fact("Best length", best, large = true),
+        Fact("Best length", measuredText(fish.tally.bestMm, fish.species), large = true),
         fish.bestCaughtOn?.let { Fact("Caught on", it) },
         fish.bestCatch?.let { Fact("Date", dayText(it.epochDay, today)) },
         Fact("Water", waterTitle(fish.species.water, hiddenOpen)),
@@ -82,11 +79,18 @@ private fun shadowText(water: Water, hiddenOpen: Boolean): String {
     return if (water == Water.HIDDEN && !hiddenOpen) seen else "$seen in the ${water.title}"
 }
 
-/** `about 34 cm TL`, without the first word where the length is a published one. */
+/** `about 34 cm`, or `50 cm` where the length is a published one. */
 fun typicalText(species: Species): String {
-    val length = "${cmText(species.typicalMm)} ${species.measure}"
+    val length = measuredText(species.typicalMm, species)
     return if (species.typicalBasis == TypicalBasis.ESTIMATED) "about $length" else length
 }
+
+/**
+ * `35 cm`, or `12 cm CW`: a plain total length is what anyone takes a length for, and any other says
+ * what was measured.
+ */
+private fun measuredText(mm: Int, species: Species): String =
+    cmText(mm) + if (species.measure == "TL") "" else " ${species.measure}"
 
 /** In whole centimetres from 10 on: `35 cm`, `4.5 cm`. */
 fun cmText(mm: Int): String = if (mm < 100 && mm % 10 != 0) "${mm / 10}.${mm % 10} cm" else "${(mm + 5) / 10} cm"

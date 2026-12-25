@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -90,11 +91,18 @@ private fun GonePlate() = Plate {
     }
 }
 
-/** Below the figures, one line for each exercise. */
+/** The room that a [WorkoutPlate] leaves below its figures. */
+private const val BELOW_FIGURES = 8
+
+/** Below the figures, one line for each exercise. The last one ends where the plate does. */
 @Composable
 private fun Lifted(rows: List<LiftedRow>) {
     if (rows.isEmpty()) return
-    Column(Modifier.padding(top = 8.dp)) {
+    val reachDown = Modifier.layout { measurable, constraints ->
+        val rowsBelow = measurable.measure(constraints)
+        layout(rowsBelow.width, rowsBelow.height - BELOW_FIGURES.dp.roundToPx()) { rowsBelow.place(0, 0) }
+    }
+    Column(reachDown.padding(top = 8.dp)) {
         rows.forEach { row ->
             Line(Pal.sand)
             NamedValue(row.name, row.sets)
@@ -109,7 +117,7 @@ private fun BestsPlate(brought: Brought) = Plate {
     val beaten = brought.beaten
     if (records.isNotEmpty()) Bests("New record", records, Pal.amber, PixelIcons.icon(Icon.cupS))
     if (records.isNotEmpty() && beaten.isNotEmpty()) Line(Pal.ink)
-    if (beaten.isNotEmpty()) Bests("Beat your best", beaten, Pal.leaf, PixelIcons.icon(Icon.starS))
+    if (beaten.isNotEmpty()) Bests("Beat your best", beaten, Pal.leaf, PixelIcons.icon(Icon.fishS))
     val none = records.isEmpty() && beaten.isEmpty()
     if (!none && brought.matched > 0) Line(Pal.ink)
     if (none || brought.matched > 0) PlateNote(matchedText(brought.matched))

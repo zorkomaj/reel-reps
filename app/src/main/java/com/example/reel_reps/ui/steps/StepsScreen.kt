@@ -135,4 +135,4 @@ private fun Fact(label: String, value: String) = Row(
 internal fun RewardPlate() = Plate("What steps bring") { rewardTexts().forEach { Paragraph(it) } }
 
 @Composable
-internal fun PrivacyPlate() = Plate("Your steps stay here") { privacyTexts.forEach { Paragraph(it) } }
+internal fun PrivacyPlate() = Plate("Where your steps go") { privacyTexts.forEach { Paragraph(it) } }

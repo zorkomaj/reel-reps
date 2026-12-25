@@ -13,6 +13,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.reel_reps.core.game.TankRules
 import com.example.reel_reps.core.game.Water
+import com.example.reel_reps.core.roster.Roster
+import com.example.reel_reps.core.sprite.Fin
+import com.example.reel_reps.core.sprite.SpriteForm
+import com.example.reel_reps.core.sprite.SpriteSpec
+import com.example.reel_reps.core.sprite.Tone
+import com.example.reel_reps.data.game.TankRepository
 import com.example.reel_reps.ui.PageTest
 import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.pixel.Pal
@@ -270,6 +276,29 @@ class TankScreenTest : PageTest() {
         tap(inPicker(BREAM_IN_TANK))
         waitFor(hasText("2 of 4 places"))
         assertEquals(0 to bream, placed().first())
+    }
+
+    /** A roster entry that the generator cannot draw costs its picture, and no screen. */
+    @Test
+    fun aFishThatCannotBeDrawnKeepsItsPlaceAndTheOthersTheirs() {
+        val roster = runBlocking { container.rosterAssets.roster() }
+        val fin = Fin(a = .3, b = .5, h = listOf(.1, .1), c = listOf(Tone.red))
+        val broken = roster.byId(BASS)!!.copy(sprite = SpriteSpec(SpriteForm.seabass, fins = listOf(fin)))
+        val tank = TankRepository(container.database, { Roster(listOf(broken, roster.byId(BREAM)!!)) }, container.workoutWrites)
+        runBlocking {
+            tank.put(0, container.catchFish(BASS))
+            tank.put(1, container.catchFish(BREAM))
+        }
+        val opened = mutableListOf<String>()
+        val vm = TankViewModel(tank)
+        compose.setContent { PixelGridProvider { TankScreen(vm, onOpenFish = { opened += it }, onPick = {}) } }
+        waitUntil { vm.swimmers.value != null }
+        assertEquals("only one can swim", 1, vm.swimmers.value!!.size)
+        waitFor(hasText("2 of 4 places"))
+
+        tap(BREAM_IN_TANK)
+        tap(BASS_IN_TANK)
+        compose.runOnIdle { assertEquals(listOf(BREAM, BASS), opened) }
     }
 
     @Test

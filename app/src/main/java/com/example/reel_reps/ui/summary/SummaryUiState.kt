@@ -18,10 +18,10 @@ import com.example.reel_reps.data.game.WaterOverview
 import com.example.reel_reps.ui.history.HistoryRow
 import com.example.reel_reps.ui.history.historyRow
 import com.example.reel_reps.ui.journal.cmText
+import com.example.reel_reps.ui.records.setText
 import com.example.reel_reps.ui.workout.LastBest
 import com.example.reel_reps.ui.workout.lastBestText
 import com.example.reel_reps.ui.workout.perf
-import com.example.reel_reps.ui.workout.previousText
 import java.time.ZoneId
 
 sealed interface SummaryUiState {
@@ -39,7 +39,7 @@ sealed interface SummaryUiState {
 /** An exercise with its working sets: `3 × 10 @ 45 kg`. */
 data class LiftedRow(val id: Long, val name: String, val sets: String)
 
-/** A set that beat the owner's best, or was a record. */
+/** A set that beat the owner's best, or was a record: `45 kg × 11`, as in the records. */
 data class BestRow(val setId: Long, val exercise: String, val value: String)
 
 data class CatchRow(
@@ -107,7 +107,7 @@ private fun bestRows(workout: WorkoutWithExercises, casts: List<GameCastEntity>,
     val setIds = casts.filter { it.outcome == outcome }.mapNotNullTo(mutableSetOf()) { it.setId }
     return workout.exercises.flatMap { item ->
         item.sets.filter { it.id in setIds }
-            .map { BestRow(it.id, item.exercise.name, previousText(it.perf(item.exercise.kind))) }
+            .map { BestRow(it.id, item.exercise.name, setText(it.perf(item.exercise.kind))) }
     }
 }
 

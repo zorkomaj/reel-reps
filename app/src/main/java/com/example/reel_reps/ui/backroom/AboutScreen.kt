@@ -31,7 +31,7 @@ fun AboutScreen(stripe: AwningStripe, onBack: () -> Unit) {
         }
         item {
             Plate("Your data") {
-                Paragraph("Everything is stored only on this phone. No account, no server, no internet.")
+                Paragraph("Everything is stored on this phone, and in the backup and export files you save yourself. The app sends nothing anywhere: no account, no server, no internet.")
             }
         }
         item {
@@ -43,7 +43,7 @@ fun AboutScreen(stripe: AwningStripe, onBack: () -> Unit) {
         item {
             Plate("Animal facts") {
                 fishBaseCredit.forEach { Paragraph(it) }
-                Paragraph("Facts on the others, and some on fish, come from:")
+                Paragraph("Facts on the animals that are not fish, and some on fish, come from:")
                 otherSources.forEach { Paragraph(it) }
             }
         }

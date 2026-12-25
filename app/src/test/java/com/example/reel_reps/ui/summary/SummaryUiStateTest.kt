@@ -84,9 +84,24 @@ class SummaryUiStateTest {
                 cast(4, setId = 13, outcome = Outcome.MATCHED),
             ),
         )
-        assertEquals(listOf(BestRow(12, "Bench", "47.5 × 8")), brought.records)
-        assertEquals(listOf(BestRow(11, "Bench", "45 × 11"), BestRow(21, "Pull-ups", "9")), brought.beaten)
+        assertEquals(listOf(BestRow(12, "Bench", "47.5 kg × 8")), brought.records)
+        assertEquals(listOf(BestRow(11, "Bench", "45 kg × 11"), BestRow(21, "Pull-ups", "9 reps")), brought.beaten)
         assertEquals(1, brought.matched)
+    }
+
+    @Test
+    fun aBestReadsAsInTheRecordsForEveryKind() {
+        fun best(kind: SetKind, weightKg: Double?, reps: Int?, seconds: Int? = null): String {
+            val set = set(41, weightKg, 0).copy(reps = reps, durationSec = seconds)
+            val one = workout.copy(exercises = listOf(exercise(4, "Move", kind, set)))
+            return brought(one, listOf(cast(1, setId = 41, outcome = Outcome.BEAT)), emptyList(), emptyList(), TODAY)
+                .beaten.single().value
+        }
+        assertEquals("45 kg × 11", best(SetKind.WEIGHT_REPS, 45.0, 11))
+        assertEquals("25 kg × 8", best(SetKind.ASSISTED, 25.0, 8))
+        assertEquals("1 rep", best(SetKind.BODYWEIGHT_REPS, null, 1))
+        assertEquals("+5 kg × 10", best(SetKind.BODYWEIGHT_REPS, 5.0, 10))
+        assertEquals("40 s", best(SetKind.TIMED, null, null, seconds = 40))
     }
 
     @Test

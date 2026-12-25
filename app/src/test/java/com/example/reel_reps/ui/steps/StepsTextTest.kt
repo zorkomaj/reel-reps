@@ -33,5 +33,16 @@ class StepsTextTest {
     fun namesTheNumbersOfTheRules() {
         assertTrue(rewardTexts()[0].startsWith("Every ${GameConfig.Default.stepsPerCast.grouped()} steps"))
         assertTrue(rewardTexts()[1].startsWith("Every 2,000 steps"))
+        val other = rewardTexts(GameConfig(stepsPerCast = 5_000, seaCastsPerDay = 4, stepsPerBait = 3_000, baitPerDay = 6, catchUpDays = 9))
+        assertEquals("Every 5,000 steps give you a cast in the Open sea, up to 4 a day.", other[0])
+        assertTrue(other[1].startsWith("Every 3,000 steps give you a bait, up to 6 a day."))
+        assertEquals("If you do not open the app for some days, the last 9 still count.", other[2])
+    }
+
+    /** A backup holds the steps of every day, and the owner is told to keep a copy of it elsewhere. */
+    @Test
+    fun doesNotPromiseThatStepsNeverLeaveThePhone() {
+        assertTrue(privacyTexts.none { "never leave" in it })
+        assertTrue(privacyTexts.any { "no internet access" in it && "backup files you save" in it })
     }
 }

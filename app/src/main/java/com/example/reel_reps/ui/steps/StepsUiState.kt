@@ -94,7 +94,7 @@ internal fun messageFor(state: StepsUiState): StepsMessage? = when (state) {
     }
     StepsUiState.Failed -> StepsMessage(
         "Your steps",
-        listOf("Nothing is lost: the last ${GameConfig.Default.catchUpDays} days are caught up at the next reading."),
+        listOf("Nothing is lost: the next reading also counts the last ${GameConfig.Default.catchUpDays} days."),
         problem = "Could not read steps.",
         actions = listOf(StepsAction.TRY_AGAIN, StepsAction.OPEN_HEALTH_CONNECT),
     )
@@ -125,13 +125,13 @@ internal fun castsTodayText(stepsToday: Int, config: GameConfig = GameConfig.Def
 
 /** What walking brings, with the numbers of the rules. */
 internal fun rewardTexts(config: GameConfig = GameConfig.Default): List<String> = listOf(
-    "Every ${config.stepsPerCast.grouped()} steps are a cast in the Open sea, up to ${config.seaCastsPerDay} a day.",
-    "Every ${config.stepsPerBait.grouped()} steps are a bait, up to ${config.baitPerDay} a day. A bait helps one cast to a rarer fish.",
-    "Days on which you did not open the app are caught up, as far back as ${config.catchUpDays} days.",
+    "Every ${config.stepsPerCast.grouped()} steps give you a cast in the Open sea, up to ${config.seaCastsPerDay} a day.",
+    "Every ${config.stepsPerBait.grouped()} steps give you a bait, up to ${config.baitPerDay} a day. A bait helps one cast to a rarer fish.",
+    "If you do not open the app for some days, the last ${config.catchUpDays} still count.",
 )
 
 internal val privacyTexts = listOf(
     "Steps are read from Health Connect only while the app is open, never in the background. Nothing else is read there, and nothing is written.",
-    "They never leave this phone: the app has no internet access. It keeps the number of steps of each day, for the game.",
+    "The app sends them nowhere: it has no internet access. It keeps each day's steps, for the game, on this phone and in the backup files you save.",
     "You can take the access back in Health Connect at any time.",
 )

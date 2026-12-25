@@ -59,7 +59,7 @@ class BackRoomTest : PageTest() {
         tap("About")
         waitForSign("Reel Reps")
         val version = compose.activity.packageManager.getPackageInfo(compose.activity.packageName, 0).versionName
-        for (text in listOf("Version $version", "only on this phone", "free-exercise-db", "The Unlicense")) {
+        for (text in listOf("Version $version", "files you save yourself", "free-exercise-db", "The Unlicense")) {
             compose.onNode(hasText(text, substring = true) and !hasClickAction()).assertExists()
         }
     }
@@ -70,7 +70,7 @@ class BackRoomTest : PageTest() {
         tap("About")
         waitForSign("Reel Reps")
         scrollTo(isHeading() and hasText("Animal facts"))
-        for (text in listOf("FishBase", "Attribution-NonCommercial 4.0", "World Register of Marine Species")) {
+        for (text in listOf("FishBase", "Attribution-NonCommercial 4.0", "animals that are not fish", "World Register of Marine Species")) {
             compose.onNode(hasText(text, substring = true) and !hasClickAction()).assertExists()
         }
     }

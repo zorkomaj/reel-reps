@@ -26,7 +26,7 @@ import com.example.reel_reps.ui.pixel.insetFrame
 
 /**
  * The animal at twice its art, in the middle of its [box] or [atBottom] of it. The kit's `FishSprite`
- * knows only the middle, and only the box's own scale.
+ * knows only the middle, and only the box's own scale. An animal that cannot be drawn leaves its box empty.
  */
 @Composable
 internal fun FittedFish(species: Species, box: FishBox, shiny: Boolean, atBottom: Boolean = false) {
@@ -34,7 +34,7 @@ internal fun FittedFish(species: Species, box: FishBox, shiny: Boolean, atBottom
     val pixelPx = LocalPixelMetrics.current.artPx
     val image = key(species.sprite, box, look) {
         val drawing by produceState(FishImages.ready(species, box, look)) {
-            if (value == null) value = FishImages.fitted(species, box, look)
+            if (value == null) value = FishImages.fittedOrNull(species, box, look)
         }
         drawing?.image
     }
