@@ -1,15 +1,18 @@
 package com.example.reel_reps.ui.workout
 
 import android.util.Log
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.reel_reps.AppContainer
+import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.core.rest.RestState
+import com.example.reel_reps.core.roster.Roster
 import com.example.reel_reps.data.ExerciseRepository
 import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.WriteQueue
@@ -25,6 +28,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +40,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -53,6 +58,7 @@ class WorkoutViewModel(
     private val writes: WriteQueue,
     private val restTimer: RestTimer,
     private val casts: WorkoutCasts = NoCasts,
+    roster: suspend () -> Roster = { Roster(emptyList()) },
     private val clock: () -> Long,
 ) : ViewModel(), SetChanges {
     private val sets = SetWrites(workouts, writes, ::inProgress)
@@ -71,6 +77,10 @@ class WorkoutViewModel(
 
     /** Whether to ask the owner to allow notifications, until [notificationsAnswered]. */
     val askAboutNotifications: StateFlow<Boolean> = restTimer.askAboutNotifications
+
+    /** By the group of an exercise. Empty until they are drawn. */
+    val thumbnails: StateFlow<Map<MuscleGroup, ImageBitmap>> =
+        drawnThumbnails(roster).stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
     private val _restStarts = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -266,6 +276,7 @@ class WorkoutViewModel(
                     container.workoutWrites,
                     container.restTimer,
                     GameCasts(container.gameWriter, container.gameReads),
+                    container.rosterAssets::roster,
                     clock,
                 )
             }

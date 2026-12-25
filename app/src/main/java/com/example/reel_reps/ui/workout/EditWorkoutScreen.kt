@@ -37,7 +37,7 @@ fun EditWorkoutScreen(vm: EditWorkoutViewModel, onBack: () -> Unit) {
     ) {
         val shown = state ?: return@ScreenFrame
         Box(Modifier.fillMaxSize().noTapsWhileShut(taps)) {
-            Cards(shown, onOpen = { dialogs.open = it }, onAddSet = { taps.once { vm.addSet(it) } })
+            Cards(shown, vm, onOpen = { dialogs.open = it }, onAddSet = { taps.once { vm.addSet(it) } })
         }
     }
     val workout = state?.workout ?: return
@@ -51,8 +51,14 @@ fun EditWorkoutScreen(vm: EditWorkoutViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Cards(state: EditWorkoutUiState, onOpen: (Open) -> Unit, onAddSet: (workoutExerciseId: Long) -> Unit) {
+private fun Cards(
+    state: EditWorkoutUiState,
+    vm: EditWorkoutViewModel,
+    onOpen: (Open) -> Unit,
+    onAddSet: (workoutExerciseId: Long) -> Unit,
+) {
     val workout = state.workout
+    val thumbnails by vm.thumbnails.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = UNDER_AWNING.dp, bottom = BOTTOM_PADDING.dp)) {
         item("numbers") {
             FinishedWorkoutHud(
@@ -65,6 +71,7 @@ private fun Cards(state: EditWorkoutUiState, onOpen: (Open) -> Unit, onAddSet: (
         items(workout.exercises, key = { it.workoutExerciseId }) { block ->
             ExerciseSection(
                 block = block,
+                fish = thumbnails[block.group],
                 currentSetId = null,
                 askSetId = workout.askValueSetId,
                 onOptions = { set -> onOpen(Open.Options(set.id)) },

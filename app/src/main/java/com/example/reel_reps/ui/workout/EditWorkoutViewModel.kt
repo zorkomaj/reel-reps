@@ -1,12 +1,15 @@
 package com.example.reel_reps.ui.workout
 
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.reel_reps.AppContainer
+import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetPerf
+import com.example.reel_reps.core.roster.Roster
 import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.WorkoutStatus
@@ -32,6 +35,7 @@ class EditWorkoutViewModel(
     private val workoutId: Long,
     private val workouts: WorkoutRepository,
     writes: WriteQueue,
+    roster: suspend () -> Roster = { Roster(emptyList()) },
 ) : ViewModel(), SetChanges {
     private val sets = SetWrites(workouts, writes) { workouts.get(workoutId)?.takeIf(::isFinished) }
 
@@ -47,6 +51,10 @@ class EditWorkoutViewModel(
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_AFTER_MS), null)
+
+    /** By the group of an exercise. Empty until they are drawn. */
+    val thumbnails: StateFlow<Map<MuscleGroup, ImageBitmap>> =
+        drawnThumbnails(roster).stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
     override val notSaved: StateFlow<Boolean> = sets.notSaved
 
@@ -70,7 +78,7 @@ class EditWorkoutViewModel(
 
     companion object {
         fun factory(container: AppContainer, workoutId: Long): ViewModelProvider.Factory = viewModelFactory {
-            initializer { EditWorkoutViewModel(workoutId, container.workouts, container.workoutWrites) }
+            initializer { EditWorkoutViewModel(workoutId, container.workouts, container.workoutWrites, container.rosterAssets::roster) }
         }
     }
 }

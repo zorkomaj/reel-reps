@@ -166,21 +166,28 @@ private fun SeenAfterAWhile(rest: RestState, onSeen: (RestState) -> Unit) {
     }
 }
 
+/** How much of a bar of [widthPx] is filled at [progress], 0 to 1, in whole art pixels. */
+internal fun filledPx(widthPx: Int, progress: Double, artPx: Int): Int =
+    minOf(widthPx, (widthPx * progress / artPx).roundToInt() * artPx)
+
 /** UI spec 2.5, in red: 10 units of colour and 2 of ink, over and over, cut off at [progress]. */
 @Composable
-private fun RestBar(progress: Double, modifier: Modifier) = Spacer(
-    modifier.size(288.dp, 12.dp).drawBehind {
-        notchedOutline(Pal.ink, 2)
-        drawRect(Pal.sand)
-        val end = (size.width * progress).roundToInt().toFloat()
-        drawRect(Pal.red, size = Size(end, size.height))
-        var line = 10.dp.toPx()
-        while (line < end) {
-            drawRect(Pal.ink, Offset(line, 0f), Size(minOf(2.dp.toPx(), end - line), size.height))
-            line += 12.dp.toPx()
-        }
-    },
-)
+private fun RestBar(progress: Double, modifier: Modifier) {
+    val artPx = LocalPixelMetrics.current.artPx
+    Spacer(
+        modifier.size(288.dp, 12.dp).drawBehind {
+            notchedOutline(Pal.ink, 2)
+            drawRect(Pal.sand)
+            val end = filledPx(size.width.roundToInt(), progress, artPx).toFloat()
+            drawRect(Pal.red, size = Size(end, size.height))
+            var line = 10.dp.toPx()
+            while (line < end) {
+                drawRect(Pal.ink, Offset(line, 0f), Size(minOf(2.dp.toPx(), end - line), size.height))
+                line += 12.dp.toPx()
+            }
+        },
+    )
+}
 
 /** As wide as the widest label, in whole art pixels, so that the clock does not grow when it changes. */
 @Composable

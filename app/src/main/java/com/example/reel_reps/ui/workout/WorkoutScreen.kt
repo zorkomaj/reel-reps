@@ -151,6 +151,7 @@ private fun WorkoutList(
     onOpen: (Open) -> Unit,
 ) {
     val current = workout.exercises.getOrNull(workout.currentIndex)
+    val thumbnails by vm.thumbnails.collectAsStateWithLifecycle()
     // Opened before their turn, because a machine was taken.
     var opened by rememberSaveable(workout.workoutId) { mutableStateOf(emptySet<Long>()) }
     val parts = listParts(workout, opened)
@@ -213,6 +214,7 @@ private fun WorkoutList(
                     Box(Modifier.noDoubleTapsWhileShut(adding)) {
                         ExerciseSection(
                             block = block,
+                            fish = thumbnails[block.group],
                             currentSetId = if (block === current) block.sets.firstOrNull { !it.done }?.id else null,
                             askSetId = workout.askValueSetId,
                             onOptions = { set -> onOpen(Open.Options(set.id)) },

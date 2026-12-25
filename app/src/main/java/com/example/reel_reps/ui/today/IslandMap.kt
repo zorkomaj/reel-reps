@@ -50,6 +50,9 @@ private const val LABEL_HEIGHT = 42
 private const val BLOCK_WIDTH = 32
 private const val STRIP_HEIGHT = 4
 
+/** Between a name and the right edge of a label that has grown to it. */
+private const val LABEL_INSET = 2
+
 /** Where the label furthest to the right ends in the mockup. */
 private const val RIGHTMOST = 372
 
@@ -135,6 +138,10 @@ private fun HiddenLabel(left: Int, top: Int, isOpen: Boolean) = MapLabel(
     PixelText(hiddenName(isOpen), PixelType.style(TypeToken.S, lineHeight = 32), maxLines = 1)
 }
 
+/** The mockup's [ownPx] as long as the name, which ends at [nameEndPx], fits; else whole art pixels with [insetPx] beside it. */
+internal fun labelWidthPx(ownPx: Int, nameEndPx: Int, insetPx: Int, artPx: Int): Int =
+    if (nameEndPx <= ownPx) ownPx else (nameEndPx + insetPx + artPx - 1) / artPx * artPx
+
 /**
  * UI spec 2.13. [mark] goes on the coloured block, the texts of [names] beside it, one below the
  * other. The strip at the bottom is filled up to [progress], 0 to 1; null leaves it out. Where the type comes out larger than in the mockup, a label too narrow for its own name
@@ -153,7 +160,6 @@ private fun MapLabel(
     names: @Composable () -> Unit,
 ) {
     val artPx = LocalPixelMetrics.current.artPx
-    fun wholeArtPx(px: Int): Int = (px + artPx - 1) / artPx * artPx
     Layout(
         content = {
             Spacer(
@@ -194,7 +200,7 @@ private fun MapLabel(
         val lines = measurables.drop(3).map { it.measure(Constraints()) }
         val block = BLOCK_WIDTH.dp.roundToPx()
         val linesLeft = block + 6.dp.roundToPx()
-        val total = maxOf(width.dp.roundToPx(), wholeArtPx(linesLeft + lines.maxOf { it.width }))
+        val total = labelWidthPx(width.dp.roundToPx(), linesLeft + lines.maxOf { it.width }, LABEL_INSET.dp.roundToPx(), artPx)
         val height = LABEL_HEIGHT.dp.roundToPx()
         val strip = STRIP_HEIGHT.dp.roundToPx()
         val ground = measurables[0].measure(Constraints.fixed(total, height))

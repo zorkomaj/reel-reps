@@ -3,7 +3,6 @@ package com.example.reel_reps.ui.workout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -11,12 +10,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -32,16 +30,17 @@ import com.example.reel_reps.ui.pixel.PixelText
 import com.example.reel_reps.ui.pixel.PixelType
 import com.example.reel_reps.ui.pixel.artColumn
 import com.example.reel_reps.ui.pixel.box
-import com.example.reel_reps.ui.pixel.insetFrame
 import com.example.reel_reps.ui.pixel.notchedOutline
 
 /**
  * One exercise with its table: UI spec 3.2, from the thumbnail to the ink line under the buttons.
+ * [fish] is for the thumbnail, null while there is none.
  * What only a workout in progress offers is null for a finished one: [onTick], [onSettings] and [onSwap].
  */
 @Composable
 fun ExerciseSection(
     block: ExerciseBlock,
+    fish: ImageBitmap?,
     currentSetId: Long?,
     askSetId: Long?,
     onOptions: (SetRow) -> Unit,
@@ -51,7 +50,7 @@ fun ExerciseSection(
     onAddSet: () -> Unit,
     onSwap: (() -> Unit)?,
 ) = Column(Modifier.fillMaxWidth().background(Pal.white)) {
-    ExerciseHeader(block.name, block.group)
+    ExerciseHeader(block.name, block.group, fish)
     InfoRow(block, onSettings)
     SetTable(block.kind, block.sets, block.group.waterName, currentSetId, askSetId, onOptions, onNumber, onTick)
     Row(
@@ -66,21 +65,12 @@ fun ExerciseSection(
 }
 
 @Composable
-private fun ExerciseHeader(name: String, group: MuscleGroup) = Row(
+private fun ExerciseHeader(name: String, group: MuscleGroup, fish: ImageBitmap?) = Row(
     Modifier.artColumn().padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 8.dp),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Box(
-        Modifier.size(44.dp).drawBehind {
-            drawRect(Pal.aqua)
-            drawRect(Pal.sea, topLeft = Offset(0f, size.height - 14.dp.toPx()))
-            insetFrame(Pal.ink, 2)
-        },
-        contentAlignment = Alignment.Center,
-    ) {
-        PixelSprite(PixelIcons.icon(Icon.fishS), scale = 2)
-    }
+    ExerciseThumbnail(fish)
     Column(Modifier.weight(1f)) {
         PixelText(name, PixelType.m, Modifier.semantics { heading() })
         PixelText("The ${group.waterName} · ${group.name.lowercase()}", PixelType.s.copy(color = Pal.brown))
