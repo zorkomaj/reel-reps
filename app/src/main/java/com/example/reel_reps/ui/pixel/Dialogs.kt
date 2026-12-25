@@ -207,9 +207,14 @@ internal fun Modifier.noDoubleTapsWhileShut(gate: TapGate): Modifier {
 @Composable
 private fun OpenInTime(gate: TapGate) = LaunchedEffect(gate, gate.open) {
     if (gate.open) return@LaunchedEffect
-    val shutMs = withFrameMillis { it }
-    while (withFrameMillis { it } - shutMs < DEAF_MS) Unit
+    deafTime()
     gate.open = true
+}
+
+/** Returns after [DEAF_MS] milliseconds. */
+internal suspend fun deafTime() {
+    val startMs = withFrameMillis { it }
+    while (withFrameMillis { it } - startMs < DEAF_MS) Unit
 }
 
 /** A choice between [options], or none, one button below the other. Otherwise like [PixelDialog]. */

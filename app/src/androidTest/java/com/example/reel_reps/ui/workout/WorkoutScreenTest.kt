@@ -39,6 +39,7 @@ import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
 import com.example.reel_reps.AppContainer
 import com.example.reel_reps.MainActivity
+import com.example.reel_reps.data.db.SetEntryEntity
 import com.example.reel_reps.data.targetContext
 import com.example.reel_reps.ui.pixel.KEYPAD_VALUE_TAG
 import com.example.reel_reps.ui.pixel.Pal
@@ -291,13 +292,20 @@ class WorkoutScreenTest {
 
     private fun tapAt(place: Offset) = compose.onNode(isRoot()).performTouchInput { click(place) }
 
-    private fun setsOfTheFirstExercise(): Int {
-        val container = scenario!!.let { s -> var c: AppContainer? = null; s.onActivity { c = it.shownContainer }; c!! }
-        return runBlocking {
-            container.workoutWrites.addAndAwait {}
-            container.workouts.observeInProgress().first()!!.exercises.first().sets.size
-        }
+    private fun shownContainer(): AppContainer {
+        var container: AppContainer? = null
+        scenario!!.onActivity { container = it.shownContainer }
+        return container!!
     }
+
+    /** As stored, once every change made so far is written. */
+    private fun storedSets(): List<SetEntryEntity> = runBlocking {
+        val container = shownContainer()
+        container.workoutWrites.addAndAwait {}
+        container.workouts.observeInProgress().first()!!.exercises.first().sets
+    }
+
+    private fun setsOfTheFirstExercise(): Int = storedSets().size
 
     @Test
     fun aDoubleTapAddsOneSet() {
@@ -322,6 +330,65 @@ class WorkoutScreenTest {
         tickOf("4").performClick()
         compose.mainClock.autoAdvance = true
         waitForDone("4")
+    }
+
+    /** Ticks the first set and lets less time pass than between the taps of a double tap, but enough to draw it done. */
+    private fun tickAndSeeItDone() {
+        openWorkout()
+        compose.mainClock.autoAdvance = false
+        val tappedAt = compose.mainClock.currentTime
+        tickOf("1").performClick()
+        var looks = 0
+        waitUntil {
+            // The database does not follow the test's clock, so that one moves more slowly than the real one.
+            if (++looks % 5 == 0) compose.mainClock.advanceTimeByFrame()
+            count(isOn() and hasContentDescription("Set 1 done")) > 0
+        }
+        val passed = compose.mainClock.currentTime - tappedAt
+        assertTrue("drawn only after $passed ms", passed < 300)
+    }
+
+    /** The clock goes on by itself again. */
+    private fun letTimePass() {
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun aDoubleTapOnTheTickLogsTheSet() {
+        tickAndSeeItDone()
+        tickOf("1").performClick()
+        tickOf("2").performClick() // another set is not held up
+        letTimePass()
+        waitForDone("2")
+        val sets = storedSets()
+        assertEquals(listOf(true, true, false), sets.map { it.doneAtMs != null })
+        assertEquals(sets[1].id, shownContainer().restTimer.state.value?.setId)
+        tickOf("1").assertIsOn()
+    }
+
+    @Test
+    fun aDoubleTapOnTheTickKeepsItsRest() {
+        tickAndSeeItDone()
+        storedSets() // the rest starts just after the tick is stored
+        val rest = shownContainer().restTimer.state.value
+        tickOf("1").performClick()
+        letTimePass()
+        val first = storedSets().first()
+        assertTrue("still done", first.doneAtMs != null)
+        assertEquals(first.id, rest?.setId)
+        assertEquals(rest, shownContainer().restTimer.state.value)
+    }
+
+    @Test
+    fun aLaterTapOnTheTickUnticksAndEndsTheRest() {
+        tickAndSeeItDone()
+        compose.mainClock.advanceTimeBy(400)
+        tickOf("1").performClick()
+        letTimePass()
+        waitUntil { count(isOn()) == 0 }
+        assertEquals(null, storedSets().first().doneAtMs)
+        assertEquals(null, shownContainer().restTimer.state.value)
     }
 
     /** What is already ticked stays on the screen when the next exercise's turn comes. */

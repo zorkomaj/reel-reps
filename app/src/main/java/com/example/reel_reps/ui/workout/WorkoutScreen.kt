@@ -34,6 +34,7 @@ import com.example.reel_reps.ui.pixel.PixelText
 import com.example.reel_reps.ui.pixel.PixelType
 import com.example.reel_reps.ui.pixel.TapGate
 import com.example.reel_reps.ui.pixel.artColumn
+import com.example.reel_reps.ui.pixel.deafTime
 import com.example.reel_reps.ui.pixel.noDoubleTapsWhileShut
 import com.example.reel_reps.ui.shell.ScreenFrame
 import kotlinx.coroutines.Dispatchers
@@ -164,6 +165,23 @@ private fun WorkoutList(
         }
     }
 
+    // The second tap of a double tap finds the set done, and must not take back what the first one logged.
+    val scope = rememberCoroutineScope()
+    val justTicked = remember { mutableSetOf<Long>() }
+    fun onTick(set: SetRow) {
+        if (!set.done) {
+            vm.tick(set.id)
+            if (justTicked.add(set.id)) {
+                scope.launch {
+                    deafTime()
+                    justTicked -= set.id
+                }
+            }
+        } else if (set.id !in justTicked) {
+            vm.untick(set.id)
+        }
+    }
+
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = BOTTOM_PADDING.dp)) {
         item("pier") {
             val rest by vm.rest.collectAsStateWithLifecycle()
@@ -191,7 +209,7 @@ private fun WorkoutList(
                             askSetId = workout.askValueSetId,
                             onOptions = { set -> onOpen(Open.Options(set.id)) },
                             onNumber = { set, field -> onOpen(Open.Number(set.id, field)) },
-                            onTick = { set -> if (set.done) vm.untick(set.id) else vm.tick(set.id) },
+                            onTick = ::onTick,
                             onSettings = { onOpen(Open.Settings(block.exerciseId)) },
                             onAddSet = { adding.once { vm.addSet(block.workoutExerciseId) } },
                             onSwap = { onPickExercise(block.workoutExerciseId) },
