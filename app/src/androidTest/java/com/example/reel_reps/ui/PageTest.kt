@@ -1,6 +1,7 @@
 package com.example.reel_reps.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -15,6 +16,9 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
 import com.example.reel_reps.AppContainer
 import com.example.reel_reps.data.targetContext
 import com.example.reel_reps.ui.pixel.Dest
@@ -22,6 +26,7 @@ import com.example.reel_reps.ui.pixel.PixelGridProvider
 import com.example.reel_reps.ui.pixel.PixelOverlayHost
 import com.example.reel_reps.ui.shell.AppShell
 import com.example.reel_reps.ui.shell.SubPage
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.ExternalResource
@@ -82,6 +87,25 @@ abstract class PageTest {
     }
 
     protected fun pressBack() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+    /** Until everything asked for so far has been written. */
+    protected fun drainWrites() = runBlocking { container.workoutWrites.addAndAwait {} }
+
+    /** Two taps so close together that nothing is drawn between them. */
+    protected fun doubleTap(text: String) {
+        val click = button(text).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { repeat(2) { click() } }
+    }
+
+    protected fun keyboardIsOpen(): Boolean = compose.runOnUiThread<Boolean> {
+        ViewCompat.getRootWindowInsets(compose.activity.window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime())
+    }
+
+    /** What a keyboard sends goes to whatever has the focus. */
+    protected fun typeOnKeyboard(text: String) {
+        InstrumentationRegistry.getInstrumentation().sendStringSync(text)
+        compose.waitForIdle()
+    }
 
     protected fun assertMarked(label: String) =
         field(label).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))

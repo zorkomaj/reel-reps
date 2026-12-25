@@ -2,12 +2,18 @@ package com.example.reel_reps.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -17,6 +23,7 @@ import com.example.reel_reps.data.DAY_MS
 import com.example.reel_reps.data.logSession
 import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.shell.ExercisesPage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -194,6 +201,7 @@ class ExercisePickerTest : PageTest() {
         waitForSign("Add exercise")
         goBack()
         waitForSign("Test day")
+        drainWrites()
         assertEquals(listOf(bench), exercisesOf(workoutId))
     }
 
@@ -205,7 +213,7 @@ class ExercisePickerTest : PageTest() {
         field("Machine settings").performTextInput("Seat 4")
         tap("Rest between sets")
         for (key in listOf("9", "0", "Done")) tap(key)
-        button("Rest between sets").assert(hasText("1:30"))
+        button("Rest between sets").assert(hasText("1:30") and hasStateDescription("1:30"))
         field("Machine settings").assert(hasText("Seat 4"))
         tap("Save")
         waitUntil { runBlocking { container.exercises.get(bench)!! }.let { it.restSec == 90 && it.settingsNote == "Seat 4" } }
@@ -221,5 +229,107 @@ class ExercisePickerTest : PageTest() {
         button("Rest between sets").assert(hasText("No rest timer"))
         tap("Save")
         waitUntil { runBlocking { container.exercises.get(bench)!! }.restSec == 0 }
+    }
+
+    @Test
+    fun theKeypadIsNotBehindTheKeyboard() {
+        showLibrary()
+        field("Search exercises").performClick()
+        waitUntil { keyboardIsOpen() }
+        field("Search exercises").performTextInput("bench")
+        waitForNames("Bench Press")
+        tap("Bench Press")
+        waitFor(hasContentDescription("Rest between sets"))
+        tap("Rest between sets")
+        waitUntil { !keyboardIsOpen() }
+        button("Done").assertIsDisplayed()
+        for (key in listOf("9", "0", "Done")) tap(key)
+        tap("Cancel")
+        field("Search exercises").assertIsNotFocused().assert(hasText("bench"))
+    }
+
+    @Test
+    fun aNewExercisesNameIsWhatTheKeyboardTypes() {
+        showLibrary()
+        field("Search exercises").performClick()
+        field("Search exercises").performTextInput("Zercher")
+        waitFor(hasText("Nothing called \"Zercher\"."))
+        tap("+ New exercise")
+        compose.waitForIdle()
+        typeOnKeyboard("s")
+        field("Name").assertIsFocused().assert(hasText("Zerchers"))
+        tap("Cancel")
+        field("Search exercises").assertIsNotFocused().assert(hasText("Zercher"))
+    }
+
+    @Test
+    fun settingsAreSavedOnTheExerciseTheyBelongTo() {
+        runBlocking {
+            container.exercises.setSettings(bench, 60, "Seat 1")
+            container.exercises.setSettings(row, 300, "Seat 9")
+        }
+        showLibrary()
+        val hold = CompletableDeferred<Unit>()
+        container.workoutWrites.add { hold.await() }
+        tap("Bench Press")
+        tap("Cable Row")
+        hold.complete(Unit)
+        waitFor(hasText("Save"))
+        drainWrites()
+        compose.waitForIdle()
+        compose.onNode(isHeading() and hasText("Bench Press")).assertExists()
+        field("Machine settings").performTextReplacement("Seat 2")
+        tap("Save")
+        drainWrites()
+        val stored = runBlocking { listOf(bench, row).map { container.exercises.get(it)!! } }
+        assertEquals(listOf(60 to "Seat 2", 300 to "Seat 9"), stored.map { it.restSec to it.settingsNote })
+        // The next one opens as itself.
+        tap("Cable Row")
+        waitFor(hasSetTextAction() and hasText("Seat 9"))
+    }
+
+    @Test
+    fun theWorkoutStaysChosenUnderItsPicker() {
+        startWorkoutWith(bench)
+        openAddExercise()
+        compose.onNode(hasContentDescription("Workout in progress")).assertIsSelected()
+        assertEquals(0, count(isSelected() and hasText("Today")))
+    }
+
+    @Test
+    fun aDoubleTapOnARowAddsOnce() {
+        val workoutId = startWorkoutWith(bench)
+        openAddExercise()
+        doubleTap("Curl")
+        waitForSign("Test day")
+        drainWrites()
+        assertEquals(listOf(bench, curl), exercisesOf(workoutId))
+    }
+
+    @Test
+    fun aDoubleTapOnCreateAddsOnce() {
+        val workoutId = startWorkoutWith(bench)
+        openAddExercise()
+        tap("+ New exercise")
+        field("Name").performTextInput("Pec Machine")
+        tap("Chest")
+        doubleTap("Create")
+        waitForSign("Test day")
+        waitUntil { exercisesOf(workoutId).size > 1 }
+        drainWrites()
+        assertEquals(2, exercisesOf(workoutId).size)
+        assertEquals(5, runBlocking { container.exercises.observe("", null).first() }.size)
+    }
+
+    @Test
+    fun aMachineNoteStopsAtFortyCharacters() {
+        showLibrary()
+        tap("Bench Press")
+        waitFor(hasContentDescription("Machine settings"))
+        field("Machine settings").performTextInput("x".repeat(45))
+        field("Machine settings").assert(hasText("x".repeat(40)))
+        tap("Save")
+        drainWrites()
+        assertEquals("x".repeat(40), runBlocking { container.exercises.get(bench)!! }.settingsNote)
     }
 }

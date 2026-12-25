@@ -1,6 +1,7 @@
 package com.example.reel_reps.ui
 
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -101,6 +102,18 @@ class RoutinesTest : PageTest() {
         waitFor(hasText("Push (copy)"))
     }
 
+    @Test
+    fun aDoubleTapOnDuplicateCopiesOnce() {
+        routine("Push", bench to 4)
+        show(RoutinesPage)
+        waitFor(hasContentDescription("More for Push"))
+        tap("More for Push")
+        doubleTap("Duplicate")
+        compose.waitForIdle()
+        drainWrites()
+        assertEquals(2, stored().size)
+    }
+
     private fun choose(routine: String, option: String) {
         waitFor(hasContentDescription("More for $routine"))
         tap("More for $routine")
@@ -126,6 +139,8 @@ class RoutinesTest : PageTest() {
         routine("Push")
         show(RoutinesPage)
         choose("Push", "Rename")
+        compose.waitForIdle()
+        field("Name").assertIsFocused()
         field("Name").performTextReplacement("")
         tap("Rename")
         assertMarked("Name")

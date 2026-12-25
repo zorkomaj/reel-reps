@@ -76,8 +76,7 @@ class ExercisePickerViewModel(
     suspend fun get(id: String): ExerciseEntity? = writes.addAndAwait { exercises.get(id) }
 
     fun saveSettings(id: String, restSec: Int, note: String) = writes.add {
-        exercises.setRestSec(id, restSec)
-        exercises.setSettingsNote(id, note.trim())
+        exercises.setSettings(id, restSec, note.trim())
     }
 
     companion object {

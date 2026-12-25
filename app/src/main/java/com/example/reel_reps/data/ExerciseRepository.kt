@@ -34,6 +34,9 @@ class ExerciseRepository(db: AppDatabase) {
         return id
     }
 
+    /** Both or neither. */
+    suspend fun setSettings(id: String, restSec: Int, note: String) = dao.setSettings(id, restSec, note)
+
     suspend fun setSettingsNote(id: String, note: String) = dao.setSettingsNote(id, note)
 
     suspend fun setRestSec(id: String, seconds: Int) = dao.setRestSec(id, seconds)

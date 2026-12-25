@@ -14,8 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.reel_reps.ui.pixel.AwningStripe
 import com.example.reel_reps.ui.pixel.ButtonBox
+import com.example.reel_reps.ui.pixel.DisabledIcon
 import com.example.reel_reps.ui.pixel.Icon
-import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.pixel.PixelIcons
 import com.example.reel_reps.ui.pixel.PixelSprite
 import com.example.reel_reps.ui.pixel.PixelText
@@ -67,7 +67,7 @@ private fun EntryButton(entry: Entry) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
-                val icon = if (enabled) PixelIcons.icon(entry.icon) else PixelIcons.icon(entry.icon, mono = Pal.steel, line = color)
+                val icon = if (enabled) PixelIcons.icon(entry.icon) else PixelIcons.icon(entry.icon, mono = DisabledIcon, line = color)
                 PixelSprite(icon, scale = 2)
             }
             PixelText(entry.text, PixelType.m.copy(color = color), Modifier.weight(1f), maxLines = 1)

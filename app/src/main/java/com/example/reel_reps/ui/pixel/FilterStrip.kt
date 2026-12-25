@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** UI spec 2.15: one of several choices. The touch area is higher than the 36 units that are drawn. */
@@ -41,18 +42,18 @@ fun FilterButton(text: String, selected: Boolean, onClick: () -> Unit, modifier:
 }
 
 /**
- * UI spec 3.8: filters side by side across the whole window, scrolling sideways. Its own padding
- * above and below lies inside the scrolling part, where touches beside a button still reach it.
+ * UI spec 3.8: filters side by side across the whole window, scrolling sideways. The padding
+ * [above] and below lies inside the scrolling part, where touches beside a button still reach it.
  */
 @Composable
-fun <T> FilterStrip(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> FilterStrip(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, above: Dp = 6.dp) {
     val columnLeft = with(LocalDensity.current) { LocalPixelMetrics.current.columnLeftPx.toDp() }
     Row(
-        modifier
+        Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .selectableGroup()
-            .padding(start = columnLeft + 16.dp, top = 12.dp, end = columnLeft + 16.dp, bottom = 12.dp),
+            .padding(start = columnLeft + 16.dp, top = above, end = columnLeft + 16.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for ((value, text) in options) FilterButton(text, value == selected, { onSelect(value) })

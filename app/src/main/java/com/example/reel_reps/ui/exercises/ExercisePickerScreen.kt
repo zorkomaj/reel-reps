@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -65,7 +66,8 @@ fun ExercisePickerScreen(
     SubPageFrame(title, stripe, onBack) {
         Column(Modifier.fillMaxSize()) {
             SearchRow(vm.query)
-            FilterStrip(GROUP_FILTERS, group, vm::show)
+            // With the spec's 6 the touch areas of the filters and the search field would overlap.
+            FilterStrip(GROUP_FILTERS, group, vm::show, above = 12.dp)
             found?.let { FoundList(it, onNew = { creating = true }, onPicked, Modifier.weight(1f)) }
         }
     }
@@ -91,6 +93,7 @@ fun ExercisePickerScreen(
 private fun SearchRow(query: TextFieldState) = Row(
     Modifier.artColumn().padding(start = 16.dp, top = PAGE_TOP.dp, end = 16.dp),
     horizontalArrangement = Arrangement.spacedBy(14.dp),
+    verticalAlignment = Alignment.CenterVertically,
 ) {
     PixelTextField(
         state = query,

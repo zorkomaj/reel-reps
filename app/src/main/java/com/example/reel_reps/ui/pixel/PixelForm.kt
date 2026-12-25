@@ -13,8 +13,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -31,6 +37,7 @@ fun PixelForm(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) = PixelOverlay {
+    ClearFocusBehind()
     OverlayGround(title, onBack = onDismiss, contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(vertical = 12.dp), Alignment.Center) {
             PixelPanel(Modifier.width(372.dp)) {
@@ -63,4 +70,25 @@ fun FormLabel(text: String) =
 @Composable
 fun FormProblem(text: String?) {
     if (text != null) PixelText(text, PixelType.s.copy(color = Pal.wine), Modifier.padding(top = 4.dp))
+}
+
+/**
+ * Takes the focus away from what lies behind an overlay that has just opened, and so closes the
+ * keyboard, which would cover the overlay and type into the screen behind it.
+ */
+@Composable
+internal fun ClearFocusBehind() {
+    val focus = LocalFocusManager.current
+    DisposableEffect(focus) {
+        focus.clearFocus()
+        onDispose {}
+    }
+}
+
+/** For the field of a [PixelForm] that is typed into first. It has the focus when the form opens. */
+@Composable
+fun Modifier.typedIntoFirst(): Modifier {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focus) { focus.requestFocus() }
+    return focusRequester(focus)
 }

@@ -52,6 +52,7 @@ fun Keypad(
     onDismiss: () -> Unit,
     accepts: (String) -> Boolean = { true },
 ) = PixelOverlay {
+    ClearFocusBehind()
     var entry by remember { mutableStateOf(KeypadEntry(initial)) }
     var refused by remember { mutableStateOf(false) }
     fun change(next: KeypadEntry) {

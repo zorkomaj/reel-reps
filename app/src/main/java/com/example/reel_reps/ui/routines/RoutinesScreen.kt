@@ -35,6 +35,7 @@ import com.example.reel_reps.ui.pixel.PixelText
 import com.example.reel_reps.ui.pixel.PixelTextField
 import com.example.reel_reps.ui.pixel.PixelType
 import com.example.reel_reps.ui.pixel.artColumn
+import com.example.reel_reps.ui.pixel.typedIntoFirst
 import com.example.reel_reps.ui.shell.SubPageList
 
 private enum class Ask { WHAT, NAME, DELETE }
@@ -68,7 +69,8 @@ fun RoutinesScreen(vm: RoutinesViewModel, stripe: AwningStripe, onOpen: (Long?) 
                 options = listOf(
                     "Rename" to { asked = card to Ask.NAME },
                     "Duplicate" to {
-                        vm.duplicate(card.id)
+                        // A second tap can come before the menu is gone.
+                        if (asked != null) vm.duplicate(card.id)
                         close()
                     },
                     "Delete" to { asked = card to Ask.DELETE },
@@ -158,7 +160,7 @@ private fun RenameDialog(name: String, onDismiss: () -> Unit, onRename: (String)
         onDismiss = onDismiss,
     ) {
         FormLabel("Name")
-        PixelTextField(typed, "Name", RoutineRepository.MAX_NAME_LENGTH, problem = problem)
+        PixelTextField(typed, "Name", RoutineRepository.MAX_NAME_LENGTH, Modifier.typedIntoFirst(), problem = problem)
         FormProblem(problem)
     }
 }

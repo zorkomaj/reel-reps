@@ -54,7 +54,7 @@ data class PixelMetrics(val windowWidthPx: Int, val realDensity: Float) {
 
 val LocalPixelMetrics = staticCompositionLocalOf<PixelMetrics> { error("No PixelGridProvider") }
 
-private const val MIN_TOUCH_REAL_DP = 48f
+internal const val MIN_TOUCH_REAL_DP = 48f
 
 /** Inside this, 1.dp is one unit of the UI spec, and touch targets are still at least 48 real dp. */
 @Composable

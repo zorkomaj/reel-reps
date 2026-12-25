@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -46,6 +47,12 @@ internal fun DrawScope.numberFrame(marked: Boolean) {
     if (marked) return insetFrame(Pal.red, 4)
     insetFrame(Pal.ink, 2)
     drawRect(Pal.tan, size = Size(size.width, 4.dp.toPx()))
+}
+
+/** A number box as wide as the outlines of the plates and buttons above and below it. */
+internal fun DrawScope.fieldFrame(ground: Color, marked: Boolean) = inset(-4.dp.toPx(), 0f) {
+    drawRect(ground)
+    numberFrame(marked)
 }
 
 /** UI spec 2.1. Outline and shadow lie outside the box: 4 units around it, 8 below. */

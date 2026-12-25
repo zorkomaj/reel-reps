@@ -84,6 +84,18 @@ class ExerciseRepositoryTest {
         assertEquals(listOf(true, true, false, false, false), listed.map { it.lastDoneAtMs != null })
     }
 
+    @Test
+    fun settingsAreSavedTogetherOrNotAtAll() = runTest {
+        val id = exercises.createCustom("Bench", MuscleGroup.CHEST, SetKind.WEIGHT_REPS)
+        exercises.setSettings(id, 90, "Seat 4")
+        assertEquals(90 to "Seat 4", exercises.get(id)!!.let { it.restSec to it.settingsNote })
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail BEFORE UPDATE OF settingsNote ON exercise BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        assertTrue(runCatching { exercises.setSettings(id, 60, "Seat 5") }.isFailure)
+        assertEquals(90 to "Seat 4", exercises.get(id)!!.let { it.restSec to it.settingsNote })
+    }
+
     private suspend fun names(query: String, group: MuscleGroup?) =
         exercises.observe(query, group).first().map { it.name }
 }

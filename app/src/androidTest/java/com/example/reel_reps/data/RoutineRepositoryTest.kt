@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,6 +86,29 @@ class RoutineRepositoryTest {
         assertEquals(RoutineRepository.MAX_NAME_LENGTH, names().last().length)
         routines.duplicate(routines.create("Legs"))
         assertEquals("Legs (copy)", names().last())
+    }
+
+    @Test
+    fun savingIsAllOrNothing() = runTest {
+        val bench = exercises.createCustom("Bench", MuscleGroup.CHEST, SetKind.WEIGHT_REPS)
+        val id = routines.save(null, "Push", listOf(bench to 4))
+        assertEquals(listOf(bench to 4), content(id))
+        // The second exercise does not exist, so the last of the writes fails.
+        for (target in listOf(id, null)) {
+            assertTrue(runCatching { routines.save(target, "Pull", listOf(bench to 1, "missing" to 3)) }.isFailure)
+            assertEquals(listOf("Push"), names())
+            assertEquals(listOf(bench to 4), content(id))
+        }
+        assertEquals(id, routines.save(id, "Pull", emptyList()))
+        assertEquals(listOf("Pull"), names())
+        assertEquals(emptyList<Pair<String, Int>>(), content(id))
+    }
+
+    @Test
+    fun aCopyOfACopyIsCounted() = runTest {
+        val copy = routines.duplicate(routines.create("Push day"))
+        routines.duplicate(copy)
+        assertEquals(listOf("Push day", "Push day (copy)", "Push day (copy 2)"), names())
     }
 
     private suspend fun all(): List<RoutineWithExercises> = routines.observeAll().first()

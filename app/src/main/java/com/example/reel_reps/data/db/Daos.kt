@@ -56,6 +56,9 @@ interface ExerciseDao {
         instructions: List<String>,
     )
 
+    @Query("UPDATE exercise SET restSec = :restSec, settingsNote = :note WHERE id = :id")
+    suspend fun setSettings(id: String, restSec: Int, note: String)
+
     @Query("UPDATE exercise SET settingsNote = :note WHERE id = :id")
     suspend fun setSettingsNote(id: String, note: String)
 
@@ -80,6 +83,9 @@ interface RoutineDao {
 
     @Query("SELECT * FROM routine ORDER BY position, id")
     suspend fun all(): List<RoutineEntity>
+
+    @Query("SELECT name FROM routine")
+    suspend fun names(): List<String>
 
     @Query("SELECT * FROM routine WHERE id = :id")
     suspend fun get(id: Long): RoutineEntity?

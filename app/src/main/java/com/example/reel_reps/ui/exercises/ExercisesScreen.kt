@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,6 +20,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.example.reel_reps.core.logging.NumberEntry
 import com.example.reel_reps.data.db.ExerciseEntity
@@ -31,7 +33,7 @@ import com.example.reel_reps.ui.pixel.PixelForm
 import com.example.reel_reps.ui.pixel.PixelText
 import com.example.reel_reps.ui.pixel.PixelTextField
 import com.example.reel_reps.ui.pixel.PixelType
-import com.example.reel_reps.ui.pixel.numberFrame
+import com.example.reel_reps.ui.pixel.fieldFrame
 import com.example.reel_reps.ui.workout.restText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -44,22 +46,37 @@ private const val MAX_NOTE_LENGTH = 40
 fun ExercisesScreen(vm: ExercisePickerViewModel, stripe: AwningStripe, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var shown by remember { mutableStateOf<ExerciseEntity?>(null) }
+    var loading by remember { mutableStateOf(false) }
     ExercisePickerScreen(
         vm = vm,
         title = "Exercises",
         stripe = stripe,
-        onPicked = { id -> scope.launch(Dispatchers.Main) { shown = vm.get(id) } },
+        onPicked = { id ->
+            // A second row can be tapped before the settings of the first are there.
+            if (!loading && shown == null) {
+                loading = true
+                scope.launch(Dispatchers.Main) {
+                    try {
+                        shown = vm.get(id)
+                    } finally {
+                        loading = false
+                    }
+                }
+            }
+        },
         onBack = onBack,
     )
     shown?.let { exercise ->
-        ExerciseSettingsDialog(
-            exercise = exercise,
-            onSave = { restSec, note ->
-                vm.saveSettings(exercise.id, restSec, note)
-                shown = null
-            },
-            onDismiss = { shown = null },
-        )
+        key(exercise.id) {
+            ExerciseSettingsDialog(
+                exercise = exercise,
+                onSave = { restSec, note ->
+                    vm.saveSettings(exercise.id, restSec, note)
+                    shown = null
+                },
+                onDismiss = { shown = null },
+            )
+        }
     }
 }
 
@@ -95,17 +112,20 @@ fun ExerciseSettingsDialog(exercise: ExerciseEntity, onSave: (restSec: Int, note
 }
 
 @Composable
-private fun RestBox(restSec: Int, onClick: () -> Unit) = Box(
-    Modifier
-        .fillMaxWidth()
-        .height(48.dp)
-        .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = "Rest between sets" }
-        .drawBehind {
-            drawRect(Pal.sand)
-            numberFrame(marked = false)
-        },
-    contentAlignment = Alignment.Center,
-) {
-    PixelText(if (restSec == 0) "No rest timer" else restText(restSec), PixelType.l, maxLines = 1)
+private fun RestBox(restSec: Int, onClick: () -> Unit) {
+    val value = if (restSec == 0) "No rest timer" else restText(restSec)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = "Rest between sets"
+                stateDescription = value
+            }
+            .drawBehind { fieldFrame(Pal.sand, marked = false) },
+        contentAlignment = Alignment.Center,
+    ) {
+        PixelText(value, PixelType.l, maxLines = 1)
+    }
 }

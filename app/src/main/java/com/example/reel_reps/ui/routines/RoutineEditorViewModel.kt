@@ -64,9 +64,6 @@ class RoutineEditorViewModel(
     /** Stands in while the name is empty, or it would be stored cut down to its first letter. */
     private var spareName = NAMELESS
 
-    /** What the database has. After loading, only queued writes touch it. */
-    private var storedItems = emptyList<Pair<String, Int>>()
-
     init {
         viewModelScope.launch {
             load()
@@ -88,8 +85,7 @@ class RoutineEditorViewModel(
             name.setTextAndPlaceCursorAtEnd(found.routine.name)
         }
         val items = found?.exercises.orEmpty().map { it.exercise.asItem(it.entry.targetSets) }
-        storedItems = items.map { it.exerciseId to it.sets }
-        requested = Draft(name.text.trim().toString(), storedItems)
+        requested = draftOf(items)
         _items.value = items
     }
 
@@ -118,7 +114,7 @@ class RoutineEditorViewModel(
 
     private fun save() {
         val items = _items.value ?: return
-        val draft = Draft(name.text.trim().toString(), items.map { it.exerciseId to it.sets })
+        val draft = draftOf(items)
         if (draft == requested) return
         requested = draft
         writes.add { store(draft) }
@@ -129,17 +125,13 @@ class RoutineEditorViewModel(
         if (isNew && draft.name.isEmpty() && draft.items.isEmpty()) {
             existing?.let { routines.delete(it) }
             id.value = null
-            storedItems = emptyList()
             return
         }
-        val name = draft.name.ifEmpty { spareName }
-        val stored = existing ?: routines.create(name).also { id.value = it }
-        if (existing != null) routines.rename(stored, name)
-        if (draft.items != storedItems) {
-            routines.setExercises(stored, draft.items)
-            storedItems = draft.items
-        }
+        id.value = routines.save(existing, draft.name.ifEmpty { spareName }, draft.items)
     }
+
+    private fun draftOf(items: List<RoutineItem>) =
+        Draft(name.text.trim().toString(), items.map { it.exerciseId to it.sets })
 
     /** The last letter typed may not have been seen by the collector yet. */
     override fun onCleared() = save()

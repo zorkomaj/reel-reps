@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
@@ -36,6 +37,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
+
+/** What is drawn, in units. The touch area is higher where that is less than 48 real dp. */
+private const val FIELD_HEIGHT = 48f
 
 /** Opaque, so that every pixel stays one of the palette's. Ink on amber reads at more than 7:1. */
 private val SelectionColors = TextSelectionColors(handleColor = Pal.wine, backgroundColor = Pal.amber)
@@ -57,12 +62,15 @@ fun PixelTextField(
     onImeAction: () -> Unit = {},
 ) {
     val focus = LocalFocusManager.current
+    val missing = LocalPixelMetrics.current.unitsForRealDp(MIN_TOUCH_REAL_DP) - FIELD_HEIGHT
+    // Whole art pixels above and below, so that nothing leaves the grid.
+    val touchHeight = (FIELD_HEIGHT + 4 * ceil(missing.coerceAtLeast(0f) / 4)).dp
     WithoutSystemLook {
         BasicTextField(
             state = state,
             modifier = modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(touchHeight)
                 .semantics {
                     contentDescription = label
                     if (problem != null) error(problem)
@@ -77,22 +85,22 @@ fun PixelTextField(
             lineLimits = TextFieldLineLimits.SingleLine,
             cursorBrush = SolidColor(Pal.ink),
             decorator = { field ->
-                Row(
-                    Modifier
-                        .drawBehind {
-                            drawRect(Pal.white)
-                            numberFrame(marked = problem != null)
+                Box(contentAlignment = Alignment.Center) {
+                    Row(
+                        Modifier
+                            .height(FIELD_HEIGHT.dp)
+                            .drawBehind { fieldFrame(Pal.white, marked = problem != null) }
+                            .padding(start = 6.dp, top = 4.dp, end = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (icon != null) PixelSprite(PixelIcons.icon(icon, flat = true, mono = Pal.brown), scale = 2)
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (state.text.isEmpty()) {
+                                PixelText(placeholder, PixelType.s.copy(color = Pal.brown), maxLines = 1)
+                            }
+                            field()
                         }
-                        .padding(start = 10.dp, top = 4.dp, end = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (icon != null) PixelSprite(PixelIcons.icon(icon, flat = true, mono = Pal.brown), scale = 2)
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (state.text.isEmpty()) {
-                            PixelText(placeholder, PixelType.s.copy(color = Pal.brown), maxLines = 1)
-                        }
-                        field()
                     }
                 }
             },
@@ -100,11 +108,27 @@ fun PixelTextField(
     }
 }
 
-/** Refuses what would make the text longer than [max]. A stored text that is too long can be cut. */
+/**
+ * Keeps the text to one line of characters the fonts have, and to [max] of them. A stored text that
+ * is longer already can only get shorter.
+ */
 private class OneShortLine(private val max: Int) : InputTransformation {
     override fun TextFieldBuffer.transformInput() {
-        if (length > max && length >= originalText.length) return revertAllChanges()
-        for (i in 0 until length) if (charAt(i) == '\n') replace(i, i + 1, " ")
+        for (i in length - 1 downTo 0) {
+            val char = charAt(i)
+            when {
+                char == '\n' && i > 0 && charAt(i - 1) == '\r' -> delete(i, i + 1)
+                char.isWhitespace() -> if (char != ' ') replace(i, i + 1, " ")
+                !jerseyCanDraw(char) -> delete(i, i + 1)
+            }
+        }
+        val tooMany = length - maxOf(max, originalText.length)
+        if (tooMany <= 0) return
+        // What was typed or pasted lies between the parts that are still as they were. Its end goes.
+        val now = asCharSequence()
+        val before = now.commonPrefixWith(originalText).length
+        val after = now.commonSuffixWith(originalText).length.coerceAtMost(originalText.length - before)
+        delete(length - after - tooMany, length - after)
     }
 }
 
