@@ -30,6 +30,7 @@ import com.example.reel_reps.rest.FakeRestNotifier
 import com.example.reel_reps.rest.RestTimer
 import com.example.reel_reps.steps.NoSteps
 import com.example.reel_reps.steps.StepAccess
+import com.example.reel_reps.steps.StepLook
 import com.example.reel_reps.steps.StepSource
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -139,7 +140,6 @@ class GameWriterTest {
         assertNotNull(db.metaDao().get(GameMeta.SEED))
     }
 
-    /** Needs the rules of casting. */
     @Test
     fun theFirstCastBitesAndHoldsAFishOfItsWater() = runBlocking {
         val set = addSet()
@@ -333,7 +333,6 @@ class GameWriterTest {
         assertTrue(db.gameDao().setsByWaterAndDay().isEmpty())
     }
 
-    /** Needs the rules of casting. */
     @Test
     fun withdrawnCastsStillUseUpTheCastingSetsAndTheDay() = runBlocking {
         val casting = GameConfig.Default.castingSets
@@ -351,7 +350,6 @@ class GameWriterTest {
         assertEquals(casting, db.gameDao().setCatchesOn(TODAY))
     }
 
-    /** Needs the rules of casting. */
     @Test
     fun withdrawnCatchesStillCountForTheDay() = runBlocking {
         writer = db.writer({ now }, alwaysBites.copy(dailyCatches = 1))
@@ -370,7 +368,6 @@ class GameWriterTest {
         assertEquals(CastResult.FISH, cast(nextDay).result)
     }
 
-    /** Needs the rules of casting. */
     @Test
     fun aWithdrawnCastKeepsItsBait() = runBlocking {
         db.gameDao().putStepDay(StepDayEntity(TODAY, 2_000, counts = true, castsMade = 0, baitEarned = 1, xp = 10))
@@ -510,7 +507,6 @@ class GameWriterTest {
         assertEquals(1, catches().size)
     }
 
-    /** The outcome needs the rules of casting. */
     @Test
     fun setsFromBeforeTheGameAreHistoryButNoCasts() = runBlocking {
         workouts.discard(workoutId)
@@ -525,6 +521,18 @@ class GameWriterTest {
 
         assertEquals(Outcome.BEAT, cast(set).outcome)
         assertEquals(GameConfig.Default.setXp[Outcome.BEAT.ordinal], cast(set).xp)
+    }
+
+    /** Like the set table: a set is compared with earlier workouts, not with the set before it. */
+    @Test
+    fun theWorkoutsOwnSetsAreNoHistory() = runBlocking {
+        val first = addSet()
+        tick(first)
+        val heavier = addSet()
+        workouts.updateSet(heavier, 80.0, 10, null)
+        tick(heavier)
+
+        assertEquals(Outcome.MATCHED, cast(heavier).outcome)
     }
 
     // Dice, and exercises without a rest
@@ -607,7 +615,6 @@ class GameWriterTest {
         assertEquals("$TODAY", db.metaDao().get(GameMeta.STEPS_SINCE))
     }
 
-    /** Needs the rules of casting and of steps. */
     @Test
     fun stepsBecomeCastsThatLandAtOnceAndOnlyOnce() = runBlocking {
         db.metaDao().put(MetaEntity(GameMeta.STEPS_SINCE, "${TODAY - 1}"))
@@ -632,7 +639,6 @@ class GameWriterTest {
         assertEquals(0, db.gameDao().setCastsOn(TODAY))
     }
 
-    /** Needs the rules of steps. */
     @Test
     fun aDayWhoseCastsFailIsPaidLater() = runBlocking {
         val broken = db.writer({ now }, roster = { throw IOException("no roster") })
@@ -824,6 +830,26 @@ class GameControllerTest {
         assertEquals(GameConfig.Default.averageDays.toLong(), steps.days)
     }
 
+    @Test
+    fun aFailedReadingPaysNothingWritesNothingAndCanBeTriedAgainAtOnce() = runBlocking {
+        val steps = CountedSteps()
+        steps.access = StepAccess.GRANTED
+        steps.failing = true
+        val controller = controller(steps)
+        controller.onAppShown()
+        withTimeout(TIMEOUT_MS) { while (steps.asked.get() < 1) delay(10) }
+        delay(300)
+        writes.addAndAwait { }
+        assertNull(db.metaDao().get(GameMeta.STEPS_SINCE))
+        assertTrue(db.gameDao().stepDays().isEmpty())
+
+        // The clock has not moved.
+        steps.failing = false
+        controller.onAppShown()
+        awaitReads(steps, 1)
+        withTimeout(TIMEOUT_MS) { while (db.metaDao().get(GameMeta.STEPS_SINCE) == null) delay(10) }
+    }
+
     private fun controller(steps: StepSource = NoSteps) =
         GameController(writer, writes, restTimer, steps, scope) { now }
 
@@ -850,6 +876,9 @@ class GameControllerTest {
     private class CountedSteps : StepSource {
         @Volatile
         var access = StepAccess.NOT_ASKED_OR_DENIED
+
+        @Volatile
+        var failing = false
         val asked = AtomicInteger()
         val reads = AtomicInteger()
 
@@ -858,6 +887,9 @@ class GameControllerTest {
         var days = 0L
 
         override suspend fun access(): StepAccess = access.also { asked.incrementAndGet() }
+
+        override suspend fun look(from: LocalDate, to: LocalDate): StepLook =
+            if (failing) StepLook.Failed.also { asked.incrementAndGet() } else super.look(from, to)
 
         override suspend fun stepsPerDay(from: LocalDate, to: LocalDate): Map<Long, Int> {
             days = to.toEpochDay() - from.toEpochDay() + 1

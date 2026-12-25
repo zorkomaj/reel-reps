@@ -5,7 +5,7 @@ import com.example.reel_reps.core.game.GameConfig
 import com.example.reel_reps.core.rest.RestState
 import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.rest.RestTimer
-import com.example.reel_reps.steps.StepAccess
+import com.example.reel_reps.steps.StepLook
 import com.example.reel_reps.steps.StepSource
 import java.time.Instant
 import java.time.ZoneId
@@ -73,15 +73,18 @@ class GameController(
         if (current == null || current == rest) writer.landAfterRest(rest.setId, fullRest)
     }
 
-    /** Only a real reading counts for the minute, so that access just given is used at once. */
+    /**
+     * Only a real reading counts for the minute and is settled. After an error, or without access, nothing is
+     * written, and the next try is made at once.
+     */
     private suspend fun readSteps() {
         val now = clock()
         if (lastReadMs?.let { now - it in 0 until MINUTE_MS } == true) return
-        if (steps.access() != StepAccess.GRANTED) return
-        lastReadMs = now
         val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
-        val read = steps.stepsPerDay(today.minusDays(GameConfig.Default.averageDays - 1L), today)
-        writes.add { writer.settleSteps(read) }
+        val look = steps.look(today.minusDays(GameConfig.Default.averageDays - 1L), today)
+        if (look !is StepLook.Days) return
+        lastReadMs = now
+        writes.add { writer.settleSteps(look.steps) }
     }
 
     private companion object {
