@@ -59,6 +59,24 @@ class JournalViewModelTest {
         assertEquals("The Lake", JournalViewModel(Reads, Water.COAST, saved).at(Water.LAKE).title)
     }
 
+    /** The bottom bar opens the journal without a water, and the handle holds that argument too. */
+    @Test
+    fun aRouteWithoutAWaterOpensTheCoast() {
+        val saved = SavedStateHandle(mapOf("water" to null))
+        assertEquals("The Coast", JournalViewModel(Reads, Water.COAST, saved).at(Water.COAST).title)
+    }
+
+    @Test
+    fun aKeptNameThatIsMissingOrUnknownOpensTheFirstOpenWater() {
+        for (name in listOf(null, "", "POND")) {
+            val saved = SavedStateHandle(mapOf("chosenWater" to name))
+            val vm = JournalViewModel(Reads, Water.COAST, saved)
+            assertEquals("The River", vm.at(Water.RIVER).title)
+            vm.show(Water.LAKE)
+            assertEquals("The Lake", vm.at(Water.LAKE).title)
+        }
+    }
+
     @Test
     fun anUnknownAnimalHasNoPage() = runBlocking {
         fun page(id: String) = FishPageViewModel(Reads, id).state

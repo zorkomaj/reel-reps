@@ -128,7 +128,7 @@ private fun Tabs(journal: JournalUiState, onShow: (Water) -> Unit) = Column(
     }
 }
 
-/** UI spec 2.14. */
+/** UI spec 2.14. A choice within the screen, like the filters of Records: only destinations are tabs. */
 @Composable
 private fun Tab(tab: JournalTab, selected: Boolean, onClick: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
@@ -136,7 +136,7 @@ private fun Tab(tab: JournalTab, selected: Boolean, onClick: () -> Unit) {
     Column(
         Modifier
             .size(90.dp, 48.dp)
-            .selectable(selected, interactions, indication = null, role = Role.Tab, onClick = onClick)
+            .selectable(selected, interactions, indication = null, role = Role.RadioButton, onClick = onClick)
             .drawBehind {
                 notchedOutline(if (focused) Pal.navy else Pal.ink, 2)
                 drawRect(if (selected) Pal.pine else Pal.tan)
