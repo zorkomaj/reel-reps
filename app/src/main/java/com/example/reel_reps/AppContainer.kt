@@ -80,6 +80,7 @@ open class AppContainer(
 
     /** Everything in the database has just been replaced, and the app still takes no input. */
     protected open suspend fun onRestored() {
+        hevyImport.forget()
         // Queued before anything the owner can do next, so it cannot end a rest of the restored workout.
         restTimer.skip()
     }

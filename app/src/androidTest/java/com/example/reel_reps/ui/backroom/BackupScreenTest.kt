@@ -16,6 +16,8 @@ import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.rest.RestState
 import com.example.reel_reps.data.BackupJobs
 import com.example.reel_reps.data.BackupState
+import com.example.reel_reps.data.ImportState
+import com.example.reel_reps.data.Resolution
 import com.example.reel_reps.data.discard
 import com.example.reel_reps.data.isBusy
 import com.example.reel_reps.data.logExercise
@@ -42,6 +44,11 @@ import org.junit.Before
 import org.junit.Test
 
 private const val AT = 1_790_000_000_000L
+
+/** Invented. */
+private const val HEVY_FILE = "title,start_time,end_time,description,exercise_title,superset_id,exercise_notes," +
+    "set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe\n" +
+    "Pier day,\"9 Nov 2026, 07:05\",\"9 Nov 2026, 08:00\",,Kettle Toss,,,0,normal,20,8,,,"
 
 class BackupScreenTest : FilePageTest() {
     private lateinit var bench: String
@@ -137,6 +144,25 @@ class BackupScreenTest : FilePageTest() {
         waitFor(hasContentDescription("Start workout"))
         waitFor(hasText("Push"))
         assertEquals(0, count(hasText("Newer")))
+    }
+
+    /** Its answers may name exercises that the restore has taken away. */
+    @Test
+    fun aRestoreForgetsTheFilePickedForAnImport() {
+        val import = container.hevyImport
+        showBackup()
+        save("mine.json")
+        val later = runBlocking { container.exercises.createCustom("Later", MuscleGroup.CORE, SetKind.WEIGHT_REPS) }
+        import.open { HEVY_FILE }
+        waitUntil { import.state.value is ImportState.Choosing }
+        import.answer("Kettle Toss", Resolution.UseExisting(later))
+        waitUntil { (import.state.value as ImportState.Choosing).canImport }
+
+        askToRestore("mine.json")
+        tap("Restore")
+        waitForRestored()
+        assertNull(runBlocking { container.exercises.get(later) })
+        assertEquals(ImportState.Idle(), import.state.value)
     }
 
     @Test

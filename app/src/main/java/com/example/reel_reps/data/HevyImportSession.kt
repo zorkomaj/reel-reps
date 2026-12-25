@@ -172,6 +172,9 @@ class HevyImportSession(
         }
     }
 
+    /** For when the exercises that the answers name may be gone. An import that has begun checks them itself. */
+    fun forget() = _state.update { it as? ImportState.Importing ?: ImportState.Idle() }
+
     /** Forgets a result or a problem that has been read. */
     fun leave() = _state.update { if (it is ImportState.Done || it is ImportState.Idle) ImportState.Idle() else it }
 
