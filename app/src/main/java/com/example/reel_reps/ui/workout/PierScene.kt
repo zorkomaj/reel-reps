@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -23,11 +24,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -169,6 +173,20 @@ private fun RestBar(progress: Double, modifier: Modifier) = Spacer(
     },
 )
 
+/** As wide as the widest label, in whole art pixels, so that the clock does not grow when it changes. */
+@Composable
+private fun widestLabel(style: TextStyle): Dp {
+    val measurer = rememberTextMeasurer()
+    val artPx = LocalPixelMetrics.current.artPx
+    val widest = remember(measurer, style) {
+        (RestPhase.entries + null).maxOf { measurer.measure(restLabel(it), style, maxLines = 1).size.width }
+    }
+    return with(LocalDensity.current) { ((widest + artPx - 1) / artPx * artPx).toDp() }
+}
+
+private val clockLabel: TextStyle
+    @Composable get() = PixelType.style(TypeToken.S, lineHeight = 18).copy(color = Pal.white)
+
 /** UI spec 2.20. The two frames lie outside the box, 8 units in all. */
 @Composable
 private fun Clock(label: String, text: String, modifier: Modifier) = Column(
@@ -186,9 +204,10 @@ private fun Clock(label: String, text: String, modifier: Modifier) = Column(
             box(Pal.white, 0, -4)
             box(Pal.ink, 0, 0)
         }
-        .padding(start = 10.dp, top = 6.dp, end = 10.dp, bottom = 8.dp),
+        .padding(start = 10.dp, top = 6.dp, end = 10.dp, bottom = 8.dp)
+        .widthIn(min = widestLabel(clockLabel)),
 ) {
-    PixelText(label, PixelType.style(TypeToken.S, lineHeight = 18).copy(color = Pal.white), maxLines = 1)
+    PixelText(label, clockLabel, maxLines = 1)
     TabularText(
         text,
         PixelType.style(TypeToken.XL, lineHeight = 36).copy(color = Pal.yellow),

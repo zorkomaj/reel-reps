@@ -1,12 +1,15 @@
 package com.example.reel_reps.rest
 
+import android.util.Log
 import com.example.reel_reps.core.rest.RestState
 import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.AppDatabase
 import com.example.reel_reps.data.db.MetaEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 
 /**
@@ -38,11 +41,12 @@ class RestTimer(
     }
 
     /**
-     * Starts a rest at [nowMs] in place of the one before. Without any seconds it does nothing and
-     * returns false: that exercise has no rest timer. Only to be called from within a queued write.
+     * Starts the rest after the set [setId] at [nowMs] in place of the one before. Without any seconds
+     * it does nothing and returns false: that exercise has no rest timer. Only to be called from
+     * within a queued write.
      */
-    suspend fun start(totalSec: Int, workoutExerciseId: Long, nowMs: Long = clock()): Boolean {
-        val rest = RestState.startingAt(nowMs, totalSec, workoutExerciseId) ?: return false
+    suspend fun start(totalSec: Int, workoutExerciseId: Long, setId: Long, nowMs: Long = clock()): Boolean {
+        val rest = RestState.startingAt(nowMs, totalSec, workoutExerciseId, setId) ?: return false
         meta.put(MetaEntity(REST_KEY, Json.encodeToString(rest)))
         _state.value = rest
         announce(rest)
@@ -52,9 +56,14 @@ class RestTimer(
 
     /** Ends the rest and takes back all it has shown. Only to be called from within a queued write. */
     suspend fun cancel() {
-        forget()
         notifier.cancelAll()
         _askAboutNotifications.value = false
+        forget()
+    }
+
+    /** Ends the rest if the tick of [setId] started it. Only to be called from within a queued write. */
+    suspend fun cancelAfter(setId: Long) {
+        if (_state.value?.setId == setId) cancel()
     }
 
     /** The owner does not want to wait any longer. */
@@ -78,7 +87,8 @@ class RestTimer(
         when {
             rest == null -> Unit // ended while the alarm was on its way
             isOver(clock()) -> notifier.showOver()
-            else -> alarms.schedule(rest.endsAtMs) // the phone's clock was set back
+            !rest.hasBegun(clock()) -> cancel()
+            else -> alarms.schedule(rest.endsAtMs) // the phone's clock was set back a little
         }
     }
 
@@ -89,8 +99,8 @@ class RestTimer(
 
     /**
      * Brings back the rest that was stored. The system drops the alarm and the notification of an app
-     * that was stopped by force, so both are set again. A rest without a workout in progress is what
-     * is left if the app was killed in the middle of a finish.
+     * that was stopped by force, so both are set again. A rest that does not belong to the workout in
+     * progress is what is left if its finish was cut short. One that has not begun would last too long.
      */
     private suspend fun restore() {
         val stored = meta.get(REST_KEY) ?: return
@@ -99,7 +109,9 @@ class RestTimer(
         } catch (_: IllegalArgumentException) {
             null
         }
-        if (rest == null || !db.workoutDao().hasInProgress()) return cancel()
+        val exercises = db.workoutDao().observeInProgress().first()?.exercises.orEmpty()
+        val belongs = exercises.any { it.entry.id == rest?.workoutExerciseId }
+        if (rest == null || !belongs || !rest.hasBegun(clock())) return cancel()
         _state.value = rest
         if (!rest.isOver(clock())) announce(rest)
     }
@@ -114,14 +126,25 @@ class RestTimer(
         if (leftMs > 0) notifier.showCountdown(rest.endsAtMs, leftMs)
     }
 
+    /**
+     * The row goes last, and may stay if it cannot be deleted: the finish that ends the rest is done
+     * by then and must not be reported as failed. [restore] keeps the row out of the next workout.
+     */
     private suspend fun forget() {
-        meta.delete(REST_KEY)
-        _state.value = null
         alarms.cancel()
         notifier.cancelCountdown()
+        _state.value = null
+        try {
+            meta.delete(REST_KEY)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not delete the rest", e)
+        }
     }
 
     private companion object {
+        const val TAG = "ReelReps"
         const val REST_KEY = "rest"
         const val ASKED_KEY = "asked_about_notifications"
     }

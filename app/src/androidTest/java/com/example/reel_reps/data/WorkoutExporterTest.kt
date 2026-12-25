@@ -1,7 +1,6 @@
 package com.example.reel_reps.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.example.reel_reps.AppContainer
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.strong.StrongLayout
@@ -128,7 +127,7 @@ class WorkoutExporterTest {
     /** Through the app's own wiring: the shipped library and alias table, both ways. */
     @Test
     fun aHevyTitleComesBackUnderItsOwnName() = runTest {
-        val container = AppContainer(targetContext(), "exporter-test.db")
+        val container = testContainer("exporter-test.db")
         try {
             container.librarySeeder.seed()
             val csv = "title,start_time,end_time,description,exercise_title,exercise_notes,set_index,set_type," +

@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.reel_reps.AppContainer
 import com.example.reel_reps.data.targetContext
+import com.example.reel_reps.data.testContainer
 import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.pixel.PixelGridProvider
 import com.example.reel_reps.ui.pixel.PixelOverlayHost
@@ -43,7 +44,7 @@ abstract class PageTest {
     val database = object : ExternalResource() {
         override fun before() {
             targetContext().deleteDatabase(TEST_DB)
-            container = AppContainer(targetContext(), TEST_DB)
+            container = testContainer(TEST_DB)
         }
 
         override fun after() {

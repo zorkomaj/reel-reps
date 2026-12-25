@@ -119,16 +119,23 @@ fun NotSavedDialog(onDismiss: () -> Unit) = PixelMenu(
     onDismiss = onDismiss,
 )
 
-/** Says what the notifications are for before Android asks. The rest runs with either answer. */
+/**
+ * Says what the notifications are for before Android asks. The rest runs with either answer. Android
+ * is asked only once: it would refuse a second request while its question is still open.
+ */
 @Composable
 fun NotificationsDialog(onAnswered: () -> Unit) {
+    var asked by remember { mutableStateOf(false) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onAnswered() }
     PixelDialog(
         title = "Rest notifications?",
-        message = "They count down your rest and tell you when it is over while the app is closed. " +
-            "They make no sound. Android asks you next.",
+        message = "They count down your rest and say when it is over, also while the app is closed. " +
+            "No sound. Android asks next.",
         confirmText = "Allow",
-        onConfirm = { request.launch(Manifest.permission.POST_NOTIFICATIONS) },
+        onConfirm = {
+            if (!asked) request.launch(Manifest.permission.POST_NOTIFICATIONS)
+            asked = true
+        },
         dismissText = "Not now",
         onDismiss = onAnswered,
     )

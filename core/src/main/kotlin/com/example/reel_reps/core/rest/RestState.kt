@@ -13,11 +13,20 @@ enum class RestPhase { CASTING, RESTING, SETTLING, OVER }
  * again when the app is closed meanwhile. Every question about it takes the time now.
  */
 @Serializable
-data class RestState(val endsAtMs: Long, val totalSec: Int, val workoutExerciseId: Long) {
+data class RestState(
+    val endsAtMs: Long,
+    val totalSec: Int,
+    val workoutExerciseId: Long,
+    /** The set whose tick started it. */
+    val setId: Long,
+) {
     private val totalMs get() = totalSec * 1_000L
 
     /** Within the rest, also after the phone's clock was set back. */
     private fun elapsedMs(nowMs: Long): Long = (totalMs - (endsAtMs - nowMs)).coerceIn(0, totalMs)
+
+    /** False before the rest began, which only a phone's clock that was set back can show. */
+    fun hasBegun(nowMs: Long): Boolean = endsAtMs - nowMs <= totalMs
 
     fun isOver(nowMs: Long): Boolean = nowMs >= endsAtMs
 
@@ -40,7 +49,7 @@ data class RestState(val endsAtMs: Long, val totalSec: Int, val workoutExerciseI
 
     companion object {
         /** Null without any seconds: such an exercise has no rest timer. */
-        fun startingAt(nowMs: Long, totalSec: Int, workoutExerciseId: Long): RestState? =
-            if (totalSec <= 0) null else RestState(nowMs + totalSec * 1_000L, totalSec, workoutExerciseId)
+        fun startingAt(nowMs: Long, totalSec: Int, workoutExerciseId: Long, setId: Long): RestState? =
+            if (totalSec <= 0) null else RestState(nowMs + totalSec * 1_000L, totalSec, workoutExerciseId, setId)
     }
 }

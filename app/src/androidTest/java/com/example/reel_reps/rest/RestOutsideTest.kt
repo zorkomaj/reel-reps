@@ -1,11 +1,8 @@
 package com.example.reel_reps.rest
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
-import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.example.reel_reps.data.targetContext
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,27 +18,16 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RestOutsideTest {
     private val context = targetContext()
-    private val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val notifier = AndroidRestNotifier(context)
 
     @Before
-    fun allowNotifications() =
-        automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+    fun allow() = allowNotifications()
 
     @After
     fun cleanUp() {
         AndroidRestAlarms(context).cancel()
         notifier.cancelAll()
-    }
-
-    /** Our pending alarms as `dumpsys alarm` lists them, one text each. */
-    private fun pendingAlarms(): List<String> {
-        val dump = ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("dumpsys alarm"))
-            .use { it.readBytes().decodeToString() }
-        return dump.substringAfter("pending alarms").split(Regex("(?=(?:RTC|ELAPSED)(?:_WAKEUP)? #\\d+: )"))
-            .drop(1).filter { it.lineSequence().first().contains(" ${context.packageName}}") }
-            .filter { "RestAlarmReceiver" in it }
     }
 
     private val soon get() = System.currentTimeMillis() + 3_600_000
@@ -51,17 +37,17 @@ class RestOutsideTest {
         val alarms = AndroidRestAlarms(context)
         alarms.schedule(soon)
         alarms.schedule(soon + 60_000)
-        val alarm = pendingAlarms().single()
+        val alarm = pendingRestAlarms().single()
         assertTrue(alarm, alarm.startsWith("RTC_WAKEUP"))
         assertTrue(alarm, Regex("window=0\\b").containsMatchIn(alarm))
         alarms.cancel()
-        assertEquals(emptyList<String>(), pendingAlarms())
+        assertEquals(emptyList<String>(), pendingRestAlarms())
     }
 
     @Test
     fun withoutTheRightToBeExactItIsStillSet() {
         AndroidRestAlarms(context, canBeExact = { false }).schedule(soon)
-        val alarm = pendingAlarms().single()
+        val alarm = pendingRestAlarms().single()
         assertFalse(alarm, Regex("window=0\\b").containsMatchIn(alarm))
     }
 

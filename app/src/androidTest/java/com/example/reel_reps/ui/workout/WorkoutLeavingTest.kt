@@ -1,6 +1,10 @@
 package com.example.reel_reps.ui.workout
 
 import android.os.SystemClock
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
@@ -32,6 +36,7 @@ import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
+import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -453,6 +458,22 @@ class WorkoutLeavingTest {
     }
 
     @Test
+    fun theClockKeepsItsWidthWhateverItSays() {
+        setRestSec(90)
+        show()
+        fun width(label: String) = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.width
+        val idle = width("Next rest")
+        compose.onNode(tick("1")).performClick()
+        waitFor(hasText("Casting"))
+        assertEquals("Casting", idle, width("Casting"))
+        letPass(1_000)
+        assertEquals("Rest", idle, width("Rest"))
+        letPass(88_500)
+        letPass(500)
+        assertEquals("Rest over", idle, width("Rest over"))
+    }
+
+    @Test
     fun reelInEndsTheRest() {
         show()
         compose.onNode(tick("1")).performClick()
@@ -580,6 +601,40 @@ class WorkoutLeavingTest {
         runBlocking { writes.addAndAwait {} }
         compose.waitForIdle()
         compose.onNodeWithText("Rest notifications?").assertDoesNotExist()
+    }
+
+    /** Android would answer a second request at once with a refusal, while its question is still open. */
+    @Test
+    fun aSecondTapOnAllowAsksAndroidNoSecondTime() {
+        val requests = mutableListOf<Int>()
+        val android = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int,
+                contract: ActivityResultContract<I, O>,
+                input: I,
+                options: ActivityOptionsCompat?,
+            ) {
+                requests += requestCode
+            }
+        }
+        val owner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = android
+        }
+        notifier.allowed = false
+        createViewModel()
+        compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) { Screen() } }
+        waitFor(tick("1"))
+        compose.onNode(tick("1")).performClick()
+        waitFor(hasText("Rest notifications?"))
+        repeat(2) { button("Allow").performClick() }
+        assertEquals(1, requests.size)
+        compose.onNodeWithText("Rest notifications?").assertIsDisplayed()
+
+        notifier.allowed = true
+        compose.runOnUiThread { android.dispatchResult(requests.single(), true) }
+        waitUntil { !shows("Rest notifications?") }
+        runBlocking { writes.addAndAwait {} }
+        assertNotNull("the rest that is running", notifier.countdown)
     }
 
     @Test

@@ -22,6 +22,7 @@ import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.data.setsOf
 import com.example.reel_reps.data.targetContext
+import com.example.reel_reps.data.testContainer
 import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.pixel.PixelGrid
 import com.example.reel_reps.ui.pixel.PixelGridProvider
@@ -39,7 +40,7 @@ fun warmup(weightKg: Double, reps: Int) = SetType.WARMUP to SetPerf(SetKind.WEIG
 /** An empty database file of its own. */
 fun freshContainer(database: String): AppContainer {
     targetContext().deleteDatabase(database)
-    return AppContainer(targetContext(), database)
+    return testContainer(database)
 }
 
 /** Logs and finishes a workout that lasted [minutes]. */

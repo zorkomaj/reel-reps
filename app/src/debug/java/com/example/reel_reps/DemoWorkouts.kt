@@ -40,7 +40,7 @@ internal object DemoWorkouts {
         container.workouts.updateSet(set.id, 45.0, 11, null)
         container.workouts.setDone(set.id, tickedAtMs)
         val timer = container.restTimer
-        container.workoutWrites.addAndAwait { timer.start(MOCKUP_REST_SEC, exercise.entry.id, tickedAtMs) }
+        container.workoutWrites.addAndAwait { timer.start(MOCKUP_REST_SEC, exercise.entry.id, set.id, tickedAtMs) }
     }
 
     /** One exercise of every kind the mockup does not show. A warm-up and a few sets are ticked. */

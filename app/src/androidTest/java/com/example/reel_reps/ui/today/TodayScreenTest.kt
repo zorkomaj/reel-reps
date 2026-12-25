@@ -34,6 +34,7 @@ import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.data.db.WorkoutWithExercises
 import com.example.reel_reps.data.targetContext
+import com.example.reel_reps.data.testContainer
 import com.example.reel_reps.ui.pixel.LocalPixelMetrics
 import com.example.reel_reps.ui.pixel.PixelGridProvider
 import com.example.reel_reps.ui.pixel.PixelOverlayHost
@@ -68,7 +69,7 @@ class TodayScreenTest {
     @Before
     fun createDatabase() {
         targetContext().deleteDatabase(TEST_DB)
-        container = AppContainer(targetContext(), TEST_DB)
+        container = testContainer(TEST_DB)
     }
 
     @After

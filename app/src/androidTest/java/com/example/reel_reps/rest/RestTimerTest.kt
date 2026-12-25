@@ -1,5 +1,6 @@
 package com.example.reel_reps.rest
 
+import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
@@ -12,17 +13,20 @@ import com.example.reel_reps.data.db.AppDatabase
 import com.example.reel_reps.data.db.MetaEntity
 import com.example.reel_reps.data.inMemoryDatabase
 import com.example.reel_reps.data.setsOf
+import com.example.reel_reps.ui.workout.FinishResult
 import com.example.reel_reps.ui.workout.WorkoutViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -37,7 +41,15 @@ class RestTimerTest {
     private lateinit var writes: WriteQueue
     private val alarms = FakeRestAlarms()
     private val notifier = FakeRestNotifier()
+    private lateinit var exercises: ExerciseRepository
+    private lateinit var bench: String
+    private val viewModels = mutableListOf<WorkoutViewModel>()
     private var workoutId = 0L
+
+    /** Two exercises of the workout in progress, and the first set of the first one. */
+    private var first = 0L
+    private var second = 0L
+    private var setId = 0L
 
     @Volatile
     private var now = NOW
@@ -48,12 +60,36 @@ class RestTimerTest {
         workouts = WorkoutRepository(db)
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         writes = WriteQueue(scope)
-        runBlocking { workoutId = workouts.start(null, "Today", NOW) }
+        exercises = ExerciseRepository(db)
+        runBlocking {
+            bench = exercises.createCustom("Bench", MuscleGroup.CHEST, SetKind.WEIGHT_REPS)
+            startWorkout()
+        }
     }
+
+    private suspend fun startWorkout() {
+        workoutId = workouts.start(null, "Today", NOW)
+        first = workouts.addExercise(workoutId, bench, NOW)
+        second = workouts.addExercise(workoutId, bench, NOW)
+        setId = workouts.setsOf(workoutId, first).first().id
+        workouts.updateSet(setId, 45.0, 10, null)
+    }
+
+    /** As with a full disk. */
+    private fun failEveryDelete(fail: Boolean = true) = db.openHelper.writableDatabase.execSQL(
+        if (fail) "CREATE TRIGGER no_delete BEFORE DELETE ON meta BEGIN SELECT RAISE(ABORT, 'no'); END" else "DROP TRIGGER no_delete",
+    )
+
+    private fun viewModel(timer: RestTimer) =
+        WorkoutViewModel(workouts, exercises, writes, timer) { now }.also { viewModels += it }
 
     @After
     fun tearDown() {
-        runBlocking { scope.coroutineContext.job.cancelAndJoin() }
+        // A query still running when the database closes would crash the test process.
+        runBlocking {
+            viewModels.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
+            scope.coroutineContext.job.cancelAndJoin()
+        }
         db.close()
     }
 
@@ -71,14 +107,14 @@ class RestTimerTest {
         return timer()
     }
 
-    private suspend fun RestTimer.started(totalSec: Int = 90, id: Long = 7) =
-        writes.addAndAwait { start(totalSec, id) }
+    private suspend fun RestTimer.started(totalSec: Int = 90, id: Long = first) =
+        writes.addAndAwait { start(totalSec, id, setId) }
 
     @Test
     fun startStoresEndTime() = runTest {
         val timer = timer()
         assertTrue(timer.started())
-        assertEquals(RestState(NOW + 90_000, 90, 7), timer.state.value)
+        assertEquals(RestState(NOW + 90_000, 90, first, setId), timer.state.value)
         assertEquals(timer.state.value, restarted().state.value)
     }
 
@@ -87,7 +123,7 @@ class RestTimerTest {
     fun startCountsFromTheGivenTime() = runTest {
         val timer = timer()
         now = NOW + 4_000
-        writes.addAndAwait { timer.start(90, 7, nowMs = NOW) }
+        writes.addAndAwait { timer.start(90, first, setId, nowMs = NOW) }
         assertEquals(NOW + 90_000, timer.state.value?.endsAtMs)
         assertEquals(NOW + 90_000 to 86_000L, notifier.countdown)
     }
@@ -113,7 +149,7 @@ class RestTimerTest {
         timer().started()
         now = NOW + 30_000
         val restored = restarted()
-        assertEquals(RestState(NOW + 90_000, 90, 7), restored.state.value)
+        assertEquals(RestState(NOW + 90_000, 90, first, setId), restored.state.value)
         assertEquals(60, restored.remainingSec(now))
     }
 
@@ -132,7 +168,7 @@ class RestTimerTest {
         timer().started()
         now = NOW + 90_000 + 3_600_000
         val restored = restarted(forced = true)
-        assertEquals(RestState(NOW + 90_000, 90, 7), restored.state.value)
+        assertEquals(RestState(NOW + 90_000, 90, first, setId), restored.state.value)
         assertTrue(restored.isOver(now))
         assertEquals(0, restored.remainingSec(now))
         assertNull("an alarm for the past", alarms.atMs)
@@ -159,10 +195,10 @@ class RestTimerTest {
         timer.started()
         val old = timer.state.value!!
         now = NOW + 90_000
-        timer.started(id = 8)
+        timer.started(id = second)
         timer.seen(old)
         settle()
-        assertEquals(RestState(NOW + 180_000, 90, 8), timer.state.value)
+        assertEquals(RestState(NOW + 180_000, 90, second, setId), timer.state.value)
         assertEquals(NOW + 180_000, alarms.atMs)
     }
 
@@ -192,8 +228,8 @@ class RestTimerTest {
         val timer = timer()
         timer.started()
         now = NOW + 20_000
-        timer.started(totalSec = 60, id = 8)
-        assertEquals(RestState(NOW + 80_000, 60, 8), timer.state.value)
+        timer.started(totalSec = 60, id = second)
+        assertEquals(RestState(NOW + 80_000, 60, second, setId), timer.state.value)
         assertEquals(NOW + 80_000, alarms.atMs)
         assertEquals(NOW + 80_000 to 60_000L, notifier.countdown)
         assertEquals(timer.state.value, restarted().state.value)
@@ -210,8 +246,8 @@ class RestTimerTest {
     fun zeroSecondsLeavesARunningRest() = runTest {
         val timer = timer()
         timer.started()
-        assertFalse(timer.started(totalSec = 0, id = 8))
-        assertEquals(RestState(NOW + 90_000, 90, 7), timer.state.value)
+        assertFalse(timer.started(totalSec = 0, id = second))
+        assertEquals(RestState(NOW + 90_000, 90, first, setId), timer.state.value)
         assertEquals(NOW + 90_000, alarms.atMs)
     }
 
@@ -267,7 +303,7 @@ class RestTimerTest {
         notifier.allowed = false
         val timer = timer()
         timer.started()
-        assertEquals(RestState(NOW + 90_000, 90, 7), timer.state.value)
+        assertEquals(RestState(NOW + 90_000, 90, first, setId), timer.state.value)
         assertNull(notifier.countdown)
     }
 
@@ -316,6 +352,69 @@ class RestTimerTest {
         assertNull(db.metaDao().get("rest"))
     }
 
+    /** What a finish leaves behind if the row could not be deleted. */
+    @Test
+    fun aRestOfAnotherWorkoutIsNotBroughtBack() = runTest {
+        timer().started()
+        workouts.discard(workoutId)
+        startWorkout()
+        assertNothingLeft(restarted())
+    }
+
+    @Test
+    fun aRowThatCannotBeDeletedDoesNotKeepTheRest() = runTest {
+        val timer = timer()
+        timer.started()
+        failEveryDelete()
+        writes.addAndAwait { timer.cancel() }
+        assertNothingShown(timer)
+        assertNotNull("the row really stayed", db.metaDao().get("rest"))
+        failEveryDelete(false)
+        timer.started()
+        now = NOW + 90_000
+        timer.onAlarm()
+        failEveryDelete()
+        timer.seen(timer.state.value!!)
+        settle()
+        assertNull(timer.state.value)
+        assertNull(alarms.atMs)
+    }
+
+    @Test
+    fun aFinishOrDiscardIsReportedWellWithoutTheDelete() = runTest {
+        for (finish in listOf(true, false)) {
+            val timer = timer()
+            val viewModel = viewModel(timer)
+            if (finish) viewModel.tick(setId) else timer.started()
+            settle()
+            assertNotNull(timer.state.value)
+            failEveryDelete()
+            if (finish) assertEquals(FinishResult.Finished(1), viewModel.finish()) else assertTrue(viewModel.discard())
+            assertNull(workouts.observeInProgress().first())
+            assertNothingShown(timer)
+            failEveryDelete(false)
+            startWorkout()
+            assertNothingLeft(restarted())
+        }
+    }
+
+    /** By an hour, in the middle of the rest: it would last an hour longer. */
+    @Test
+    fun aClockSetBackEndsTheRestOnRestore() = runTest {
+        timer().started()
+        now = NOW - 3_600_000
+        assertNothingLeft(restarted())
+    }
+
+    @Test
+    fun aClockSetBackEndsTheRestWhenTheAlarmComes() = runTest {
+        val timer = timer()
+        timer.started()
+        now = NOW - 3_600_000
+        timer.onAlarm()
+        assertNothingLeft(timer)
+    }
+
     @Test
     fun aStoredRestThatCannotBeReadIsDropped() = runTest {
         for (text in listOf("", "soon", "{}")) {
@@ -327,12 +426,8 @@ class RestTimerTest {
 
     @Test
     fun finishingTheWorkoutCancelsTheRest() = runTest {
-        val exercises = ExerciseRepository(db)
-        val bench = exercises.createCustom("Bench", MuscleGroup.CHEST, SetKind.WEIGHT_REPS)
-        val setId = workouts.setsOf(workoutId, workouts.addExercise(workoutId, bench, NOW)).first().id
-        workouts.updateSet(setId, 45.0, 10, null)
         val timer = timer()
-        val viewModel = WorkoutViewModel(workouts, exercises, writes, timer) { now }
+        val viewModel = viewModel(timer)
         viewModel.tick(setId)
         settle()
         assertEquals(180, timer.state.value?.totalSec)
@@ -341,10 +436,14 @@ class RestTimerTest {
     }
 
     private suspend fun assertNothingLeft(timer: RestTimer) {
+        assertNothingShown(timer)
+        assertNull("stored", db.metaDao().get("rest"))
+    }
+
+    private fun assertNothingShown(timer: RestTimer) {
         assertNull(timer.state.value)
         assertNull("alarm", alarms.atMs)
         assertNull("countdown", notifier.countdown)
         assertFalse("notice", notifier.over)
-        assertNull("stored", db.metaDao().get("rest"))
     }
 }

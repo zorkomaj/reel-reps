@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.example.reel_reps.AppContainer
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.Outcome
 import com.example.reel_reps.core.logging.SetKind
@@ -25,6 +24,7 @@ import com.example.reel_reps.data.logExercise
 import com.example.reel_reps.data.logSession
 import com.example.reel_reps.data.setsOf
 import com.example.reel_reps.data.targetContext
+import com.example.reel_reps.data.testContainer
 import com.example.reel_reps.rest.FakeRestAlarms
 import com.example.reel_reps.rest.FakeRestNotifier
 import com.example.reel_reps.rest.RestTimer
@@ -796,6 +796,38 @@ class WorkoutViewModelTest {
     }
 
     @Test
+    fun untickingTheSetThatStartedTheRestEndsIt() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) })
+        assertNotNull(viewModel.rest.value)
+        allAtOnce({ viewModel.untick(sets[0]) })
+        assertNoRest(viewModel)
+        assertNull(db.metaDao().get("rest"))
+    }
+
+    @Test
+    fun untickingAnotherSetLeavesTheRest() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.tick(sets[1]) })
+        val rest = viewModel.rest.value
+        assertEquals(sets[1], rest?.setId)
+        allAtOnce({ viewModel.untick(sets[0]) }, { viewModel.untick(sets[2]) })
+        assertEquals(rest, viewModel.rest.value)
+        assertEquals(NOW + 90_000, alarms.atMs)
+        assertNotNull(notifier.countdown)
+    }
+
+    @Test
+    fun untickingRightAfterTheTickLeavesNoRest() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.untick(sets[0]) })
+        assertNull(storedSet(sets[0])?.doneAtMs)
+        assertNoRest(viewModel)
+        allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.untick(sets[0]) }, { viewModel.tick(sets[0]) })
+        assertEquals(NOW + 90_000, viewModel.rest.value?.endsAtMs)
+    }
+
+    @Test
     fun skippingAndTickingHappenInTheOrderOfTheTaps() = runTest {
         val (viewModel, sets) = readyToTick()
         allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.skipRest() })
@@ -828,7 +860,7 @@ class WorkoutViewModelTest {
     @Test
     fun factoryUsesTheGivenContainerAndClock() = runTest {
         targetContext().deleteDatabase(TEST_DB)
-        val container = AppContainer(targetContext(), TEST_DB)
+        val container = testContainer(TEST_DB)
         val store = ViewModelStore()
         var job: Job? = null
         try {

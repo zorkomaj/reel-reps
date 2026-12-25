@@ -23,6 +23,8 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.example.reel_reps.data.db.WorkoutEntity
 import com.example.reel_reps.data.targetContext
+import com.example.reel_reps.rest.allowNotifications
+import com.example.reel_reps.rest.pendingRestAlarms
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -226,12 +228,14 @@ class DemoModeTest {
 
     @Test
     fun theRestDemoShowsARestInsideTheAppOnly() {
+        allowNotifications() // without it there would be none in any case
         launch("workout-rest").use {
             compose.waitUntil(20_000) {
                 compose.onAllNodes(hasText("Reel in")).fetchSemanticsNodes().isNotEmpty()
             }
             val shown = context.getSystemService(NotificationManager::class.java).activeNotifications
             assertEquals("notifications", 0, shown.size)
+            assertEquals("alarms", emptyList<String>(), pendingRestAlarms())
             assertEquals(null, real.restTimer.state.value)
         }
     }

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import com.example.reel_reps.AppContainer
 import com.example.reel_reps.data.targetContext
+import com.example.reel_reps.data.testContainer
 import com.example.reel_reps.ui.pixel.PixelGridProvider
 import com.example.reel_reps.ui.shell.AppShell
 import kotlinx.coroutines.runBlocking
@@ -39,7 +40,7 @@ class ShellTest {
     @Before
     fun showShell() {
         targetContext().deleteDatabase(TEST_DB)
-        container = AppContainer(targetContext(), TEST_DB)
+        container = testContainer(TEST_DB)
         compose.setContent { PixelGridProvider { AppShell(container) } }
         compose.waitUntil(5_000) { centreTexts("Start workout").isNotEmpty() }
     }

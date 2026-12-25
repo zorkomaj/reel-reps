@@ -9,15 +9,15 @@ import org.junit.Test
 private const val NOW = 1_000_000L
 
 class RestStateTest {
-    private val rest = RestState(endsAtMs = NOW + 90_000, totalSec = 90, workoutExerciseId = 7)
+    private val rest = RestState(endsAtMs = NOW + 90_000, totalSec = 90, workoutExerciseId = 7, setId = 3)
 
     @Test
-    fun startingAtEndsTheTotalLater() = assertEquals(rest, RestState.startingAt(NOW, 90, 7))
+    fun startingAtEndsTheTotalLater() = assertEquals(rest, RestState.startingAt(NOW, 90, 7, 3))
 
     @Test
     fun withoutSecondsThereIsNoRest() {
-        assertNull(RestState.startingAt(NOW, 0, 7))
-        assertNull(RestState.startingAt(NOW, -5, 7))
+        assertNull(RestState.startingAt(NOW, 0, 7, 3))
+        assertNull(RestState.startingAt(NOW, -5, 7, 3))
     }
 
     /** The mockup rounds up: a second shows until it is over, and 0:00 only at the end. */
@@ -31,6 +31,13 @@ class RestStateTest {
     fun remainingIsNeverNegativeNorMoreThanTheTotal() {
         assertEquals(0, rest.remainingSec(NOW + 10 * 60_000))
         assertEquals("the phone's clock was set back", 90, rest.remainingSec(NOW - 3_600_000))
+    }
+
+    @Test
+    fun hasNotBegunWhenMoreIsLeftThanTheTotal() {
+        assertTrue(rest.hasBegun(NOW))
+        assertTrue(rest.hasBegun(NOW + 90_000))
+        assertFalse(rest.hasBegun(NOW - 1))
     }
 
     @Test
@@ -64,7 +71,7 @@ class RestStateTest {
 
     @Test
     fun aRestShorterThanBothSkipsTheBobbing() {
-        val short = RestState.startingAt(NOW, 1, 7)!!.copy(endsAtMs = NOW + 1_000)
+        val short = RestState.startingAt(NOW, 1, 7, 3)!!.copy(endsAtMs = NOW + 1_000)
         assertEquals(RestPhase.CASTING, short.phase(NOW + 449))
         assertEquals(RestPhase.SETTLING, short.phase(NOW + 450))
         assertEquals(RestPhase.OVER, short.phase(NOW + 1_000))

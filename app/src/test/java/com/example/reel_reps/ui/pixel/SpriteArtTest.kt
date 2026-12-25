@@ -185,8 +185,8 @@ class SpriteArtTest {
     }
 
     /**
-     * From the same port, whose resting scene matched the other reference picture in every pixel
-     * that the awning, the clock, the bar and the button leave open.
+     * The hashes equal the output of the mockup's own `scene()`. Only [Tackle.Settled] has no source
+     * in the mockup, which shows a bite there: it is the resting scene with the float lying still.
      */
     @Test
     fun pierSceneDuringARestMatchesTheMockup() {

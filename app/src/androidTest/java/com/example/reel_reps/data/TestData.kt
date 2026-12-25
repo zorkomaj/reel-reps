@@ -3,8 +3,11 @@ package com.example.reel_reps.data
 import android.content.Context
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.reel_reps.AppContainer
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.data.db.AppDatabase
+import com.example.reel_reps.rest.FakeRestAlarms
+import com.example.reel_reps.rest.FakeRestNotifier
 
 const val DAY_MS = 86_400_000L
 
@@ -12,6 +15,10 @@ const val DAY_MS = 86_400_000L
 const val NOW = 1_000 * DAY_MS
 
 fun targetContext(): Context = InstrumentationRegistry.getInstrumentation().targetContext
+
+/** The app's own wiring on a file of the test's, but without the phone's alarm and notifications. */
+fun testContainer(databaseName: String) =
+    AppContainer(targetContext(), databaseName, FakeRestAlarms(), FakeRestNotifier())
 
 fun inMemoryDatabase(): AppDatabase =
     Room.inMemoryDatabaseBuilder(targetContext(), AppDatabase::class.java).build()

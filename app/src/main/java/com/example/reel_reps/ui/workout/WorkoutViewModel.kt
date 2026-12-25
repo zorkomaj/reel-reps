@@ -96,13 +96,17 @@ class WorkoutViewModel(
                 !set.perf(exercise.exercise.kind).canBeTicked() -> askValueSetId.value = setId
                 workouts.setDone(setId, now) -> {
                     stopAsking(setId)
-                    if (restTimer.start(exercise.exercise.restSec, exercise.entry.id, now)) _restStarts.tryEmit(Unit)
+                    if (restTimer.start(exercise.exercise.restSec, exercise.entry.id, setId, now)) _restStarts.tryEmit(Unit)
                 }
             }
         }
     }
 
-    fun untick(setId: Long) = writeToSet(setId) { _, _ -> workouts.setDone(setId, null) }
+    /** Ends the rest that the set's tick started. A rest after another set goes on. */
+    fun untick(setId: Long) = writeToSet(setId) { _, _ ->
+        workouts.setDone(setId, null)
+        restTimer.cancelAfter(setId)
+    }
 
     /**
      * Replaces all three values. A done set stays done and must stay loggable: values that could not
