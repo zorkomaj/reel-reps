@@ -11,6 +11,8 @@ import java.util.Locale
 
 internal fun backupFileName(today: LocalDate) = "reel-reps-backup-$today.json"
 
+internal fun exportFileName(today: LocalDate) = "reel-reps-for-hevy-$today.csv"
+
 /** `24 Dec 2026, 07:05`. */
 internal fun momentText(atMs: Long, zone: ZoneId): String {
     val time = Instant.ofEpochMilli(atMs).atZone(zone)

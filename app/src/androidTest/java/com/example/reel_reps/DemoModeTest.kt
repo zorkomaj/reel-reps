@@ -353,6 +353,7 @@ class DemoModeTest {
         val expected = listOf(
             "backroom" to "Back room",
             "backup" to "Backup",
+            "export" to "Export",
             "picker" to "Exercises",
             "routines" to "Routines",
             "routine-editor" to "Edit routine",

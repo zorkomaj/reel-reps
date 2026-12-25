@@ -7,6 +7,7 @@ import com.example.reel_reps.data.BackupJobs
 import com.example.reel_reps.data.BackupManager
 import com.example.reel_reps.data.Documents
 import com.example.reel_reps.data.ExerciseRepository
+import com.example.reel_reps.data.ExportJobs
 import com.example.reel_reps.data.HevyImporter
 import com.example.reel_reps.data.LibrarySeeder
 import com.example.reel_reps.data.MeasurementRepository
@@ -68,6 +69,7 @@ class AppContainer(
     val backupJobs by lazy {
         BackupJobs(backupManager, documents, applicationScope, prepare = librarySeeder::seed, onRestored = ::onRestored)
     }
+    val exportJobs by lazy { ExportJobs(workoutExporter, documents, applicationScope) }
 
     /** Everything in the database has just been replaced, and the app still takes no input. */
     private suspend fun onRestored() {

@@ -27,18 +27,20 @@ fun FilterButton(text: String, selected: Boolean, onClick: () -> Unit, modifier:
     modifier
         .selectable(selected, interactionSource = null, indication = null, role = Role.RadioButton, onClick = onClick)
         .height(36.dp)
-        .drawBehind {
-            notchedOutline(Pal.ink, 2)
-            drawRect(if (selected) Pal.ink else Pal.tan)
-            if (!selected) {
-                val strip = 4.dp.toPx()
-                drawRect(Pal.clay, Offset(0f, size.height - strip), Size(size.width, strip))
-            }
-        }
+        .filterFace(selected)
         .padding(horizontal = 12.dp),
     contentAlignment = Alignment.Center,
 ) {
     PixelText(text, PixelType.s.copy(color = if (selected) Pal.yellow else Pal.ink), maxLines = 1)
+}
+
+internal fun Modifier.filterFace(selected: Boolean): Modifier = drawBehind {
+    notchedOutline(Pal.ink, 2)
+    drawRect(if (selected) Pal.ink else Pal.tan)
+    if (!selected) {
+        val strip = 4.dp.toPx()
+        drawRect(Pal.clay, Offset(0f, size.height - strip), Size(size.width, strip))
+    }
 }
 
 /**

@@ -23,6 +23,7 @@ class BackupTextTest {
             Locale.setDefault(Locale.forLanguageTag("ar-EG-u-nu-arab"))
             val day = LocalDate.of(2026, 1, 5)
             assertEquals("reel-reps-backup-2026-01-05.json", backupFileName(day))
+            assertEquals("reel-reps-for-hevy-2026-01-05.csv", exportFileName(day))
             assertEquals("27 Sep 1972, 07:05", momentText(savedAt, ZoneOffset.UTC))
         } finally {
             Locale.setDefault(before)

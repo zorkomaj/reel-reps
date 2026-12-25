@@ -15,6 +15,8 @@ import com.example.reel_reps.ui.backroom.AboutScreen
 import com.example.reel_reps.ui.backroom.BackRoomScreen
 import com.example.reel_reps.ui.backroom.BackupScreen
 import com.example.reel_reps.ui.backroom.BackupViewModel
+import com.example.reel_reps.ui.backroom.ExportScreen
+import com.example.reel_reps.ui.backroom.ExportViewModel
 import com.example.reel_reps.ui.exercises.ExercisePickerScreen
 import com.example.reel_reps.ui.exercises.ExercisePickerViewModel
 import com.example.reel_reps.ui.exercises.ExercisesScreen
@@ -32,6 +34,7 @@ sealed interface SubPage
 @Serializable data object BackRoomPage : SubPage
 @Serializable data object AboutPage : SubPage
 @Serializable data object BackupPage : SubPage
+@Serializable data object ExportPage : SubPage
 @Serializable data object ExercisesPage : SubPage
 @Serializable data object RoutinesPage : SubPage
 @Serializable data object NewRoutinePage : SubPage
@@ -62,12 +65,16 @@ internal fun NavGraphBuilder.subPages(
             onRoutines = { openPage(RoutinesPage) },
             onExercises = { openPage(ExercisesPage) },
             onAbout = { openPage(AboutPage) },
+            onExport = { openPage(ExportPage) },
             onBackup = { openPage(BackupPage) },
         )
     }
     composable<AboutPage> { entry -> AboutScreen(AwningStripe.Today, onBack = { leave(entry) }) }
     composable<BackupPage> { entry ->
         BackupScreen(viewModel(factory = BackupViewModel.factory(container)), AwningStripe.Today, onBack = { leave(entry) })
+    }
+    composable<ExportPage> { entry ->
+        ExportScreen(viewModel(factory = ExportViewModel.factory(container)), AwningStripe.Today, onBack = { leave(entry) })
     }
     composable<ExercisesPage> { entry ->
         ExercisesScreen(pickerViewModel(container), AwningStripe.Today, onBack = { leave(entry) })

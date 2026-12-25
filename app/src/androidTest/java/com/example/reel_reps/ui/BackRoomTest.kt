@@ -12,7 +12,7 @@ import com.example.reel_reps.ui.shell.BackRoomPage
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-private val LATER = listOf("Body measurements", "Import from Hevy", "Export for Hevy")
+private val LATER = listOf("Body measurements", "Import from Hevy")
 
 class BackRoomTest : PageTest() {
     private fun showBackRoom() {
@@ -23,7 +23,7 @@ class BackRoomTest : PageTest() {
     @Test
     fun listsEverythingInOrder() {
         showBackRoom()
-        val expected = listOf("Routines", "Exercises") + LATER + listOf("Backup", "About")
+        val expected = listOf("Routines", "Exercises") + LATER + listOf("Export for Hevy", "Backup", "About")
         val entries = expected.map { button(it).fetchSemanticsNode() }
         assertEquals(entries, entries.sortedBy { it.boundsInRoot.top })
         for (text in expected) assertAtLeast48dp(button(text))
@@ -50,6 +50,7 @@ class BackRoomTest : PageTest() {
         val pages = listOf(
             "Routines" to "Routines",
             "Exercises" to "Exercises",
+            "Export for Hevy" to "Export",
             "Backup" to "Backup",
             "About" to "About",
         )
