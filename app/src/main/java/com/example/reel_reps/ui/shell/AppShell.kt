@@ -196,7 +196,10 @@ private fun Screens(container: AppContainer, navController: NavHostController, n
             )
         }
         composable<JournalRoute> { entry ->
-            val startWith = remember(entry) { entry.toRoute<JournalRoute>().water?.let(Water::valueOf) ?: Water.COAST }
+            val startWith = remember(entry) {
+                val name = entry.toRoute<JournalRoute>().water
+                Water.entries.firstOrNull { it.name == name } ?: Water.COAST
+            }
             JournalScreen(
                 vm = viewModel(factory = JournalViewModel.factory(container, startWith)),
                 onOpenFish = { navigator.openPage(FishPage(it)) },

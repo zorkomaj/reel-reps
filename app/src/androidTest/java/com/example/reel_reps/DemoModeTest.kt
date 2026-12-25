@@ -21,10 +21,12 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import com.example.reel_reps.core.game.Water
 import com.example.reel_reps.data.db.WorkoutEntity
 import com.example.reel_reps.data.targetContext
 import com.example.reel_reps.rest.allowNotifications
 import com.example.reel_reps.rest.pendingRestAlarms
+import com.example.reel_reps.ui.journal.waterTitle
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -260,8 +262,12 @@ class DemoModeTest {
         }
     }
 
-    /** The titles on the awnings: all headings but those within Today and the Aquarium. */
-    private fun signs() = texts(isHeading()) - setOf("Pick a routine", "Your waters", "Favourites")
+    /** The titles on the plates within Today, the Aquarium and the Journal, whichever water that shows. */
+    private val sectionTitles = setOf("Pick a routine", "Your waters", "Favourites") +
+        listOf(true, false).flatMap { open -> Water.entries.map { waterTitle(it, hiddenOpen = open) } }
+
+    /** The titles on the awnings. */
+    private fun signs() = texts(isHeading()) - sectionTitles
 
     private fun assertShows(title: String, centre: String, database: String) {
         waitForCentreButton(centre)
