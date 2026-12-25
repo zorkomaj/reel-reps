@@ -20,7 +20,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -48,6 +47,10 @@ private const val COLUMN_WIDTH = PixelGrid.COLUMN_UNITS / 5f
 private const val ICON_TOP = 24
 private const val LABEL_TOP = 56
 private const val LABEL_PADDING = 6
+
+/** Between a selected tab's ground and its column's sides: the mockup's, and the least for a wide label. */
+private const val GROUND_INSET = 6f
+private const val LEAST_GROUND_INSET = 3f
 
 /** The browser's text is a hair narrower than its whole units, so edges on a half unit go inwards. */
 private const val EDGE_BIAS = 0.01f
@@ -92,16 +95,21 @@ private fun Tab(dest: Dest, icon: Icon, label: String, current: Dest, onSelect: 
     val column = dest.ordinal
     Layout(
         content = {
+            Spacer(Modifier.drawBehind { if (isSelected) selectedBox() })
             PixelSprite(PixelIcons.icon(icon), scale = 2)
             PixelText(label, style = PixelType.s, maxLines = 1)
         },
         modifier = Modifier
             .barColumn(column, topUnits = RING_RISE)
-            .selectable(isSelected, interactionSource = null, indication = null, role = Role.Tab) { onSelect(dest) }
-            .drawBehind { if (isSelected) selectedBox(metrics, column) },
+            .selectable(isSelected, interactionSource = null, indication = null, role = Role.Tab) { onSelect(dest) },
     ) { measurables, constraints ->
-        val (sprite, text) = measurables.map { it.measure(Constraints()) }
+        val (sprite, text) = measurables.drop(1).map { it.measure(Constraints()) }
+        val ground = metrics.selectedGround(column, text.width)
+        val groundTop = 10.dp.roundToPx()
+        val groundHeight = constraints.maxHeight - groundTop - 6.dp.roundToPx()
+        val box = measurables[0].measure(Constraints.fixed(ground.width, groundHeight))
         layout(constraints.maxWidth, constraints.maxHeight) {
+            box.place(ground.left, groundTop)
             sprite.place(metrics.centredInColumn(column, sprite.width), ICON_TOP.dp.roundToPx())
             text.place(metrics.centredTextInColumn(column, text.width), LABEL_TOP.dp.roundToPx())
         }
@@ -140,13 +148,11 @@ private fun CentreButton(isSelected: Boolean, workout: WorkoutStatus, onClick: (
     ) { measurables, constraints ->
         val ring = measurables[0].measure(Constraints())
         val label = measurables[2].measure(Constraints())
-        val halfBox = label.width / metrics.unitPx / 2 + LABEL_PADDING
-        val boxLeft = metrics.inColumn(column, COLUMN_WIDTH / 2 - halfBox + EDGE_BIAS)
-        val boxRight = metrics.inColumn(column, COLUMN_WIDTH / 2 + halfBox - EDGE_BIAS)
-        val box = measurables[1].measure(Constraints.fixed(boxRight - boxLeft, label.height))
+        val ground = metrics.centreGround(label.width)
+        val box = measurables[1].measure(Constraints.fixed(ground.width, label.height))
         layout(constraints.maxWidth, constraints.maxHeight) {
             ring.place(metrics.centredInColumn(column, ring.width), if (pressed) 4.dp.roundToPx() else 0)
-            box.place(boxLeft, (RING_RISE + LABEL_TOP).dp.roundToPx())
+            box.place(ground.left, (RING_RISE + LABEL_TOP).dp.roundToPx())
             label.place(metrics.centredTextInColumn(column, label.width), (RING_RISE + LABEL_TOP).dp.roundToPx())
         }
     }
@@ -168,25 +174,48 @@ private fun Modifier.barColumn(column: Int, topUnits: Int): Modifier {
 }
 
 /** Distance from the column's left edge, on the unit the mockup's browser snapped to. */
-private fun PixelMetrics.inColumn(column: Int, units: Float): Int =
+internal fun PixelMetrics.inColumn(column: Int, units: Float): Int =
     snappedPx(COLUMN_WIDTH * column + units) - snappedPx(COLUMN_WIDTH * column)
 
 private fun PixelMetrics.centredInColumn(column: Int, widthPx: Int): Int =
     inColumn(column, (COLUMN_WIDTH - widthPx / unitPx) / 2)
 
 /** The browser snaps pictures to whole units, but not text: that goes to the nearest device pixel. */
-private fun PixelMetrics.centredTextInColumn(column: Int, widthPx: Int): Int {
+internal fun PixelMetrics.centredTextInColumn(column: Int, widthPx: Int): Int {
     val left = (COLUMN_WIDTH * column + COLUMN_WIDTH / 2) * unitPx - widthPx / 2f
     return left.roundToInt() - snappedPx(COLUMN_WIDTH * column)
 }
 
+/** Left and right edge of the ground behind a label, in device pixels from its column's left edge. */
+internal data class Ground(val left: Int, val right: Int) {
+    val width get() = right - left
+}
+
+/**
+ * The ground of a selected tab. Type grows in whole font pixels, so on some screens it is larger than
+ * the art around it: a label that does not fit the mockup's ground gets a wider one.
+ */
+internal fun PixelMetrics.selectedGround(column: Int, labelPx: Int): Ground {
+    fun inset(units: Float) = Ground(inColumn(column, units), inColumn(column, COLUMN_WIDTH - units))
+    val ground = inset(GROUND_INSET)
+    val label = centredTextInColumn(column, labelPx)
+    val fits = label >= ground.left && label + labelPx <= ground.right
+    return if (fits) ground else inset(LEAST_GROUND_INSET)
+}
+
+/** The ground of the centre button's label, which is as wide as the label asks for. */
+internal fun PixelMetrics.centreGround(labelPx: Int): Ground {
+    val column = Dest.WORKOUT.ordinal
+    val halfBox = labelPx / unitPx / 2 + LABEL_PADDING
+    return Ground(
+        left = inColumn(column, COLUMN_WIDTH / 2 - halfBox + EDGE_BIAS),
+        right = inColumn(column, COLUMN_WIDTH / 2 + halfBox - EDGE_BIAS),
+    )
+}
+
 /** The yellow box behind the open screen's tab. */
-private fun DrawScope.selectedBox(metrics: PixelMetrics, column: Int) {
-    val left = metrics.inColumn(column, 6f).toFloat()
-    val right = metrics.inColumn(column, COLUMN_WIDTH - 6).toFloat()
-    inset(left, 10.dp.toPx(), size.width - right, 6.dp.toPx()) {
-        notchedOutline(Pal.ink, 2)
-        drawRect(Pal.yellow)
-        drawRect(Pal.white, size = Size(size.width, 4.dp.toPx()))
-    }
+private fun DrawScope.selectedBox() {
+    notchedOutline(Pal.ink, 2)
+    drawRect(Pal.yellow)
+    drawRect(Pal.white, size = Size(size.width, 4.dp.toPx()))
 }
