@@ -51,6 +51,7 @@ class GameWriter(
 ) {
     private val game = db.gameDao()
     private val meta = db.metaDao()
+    private val oldTicks = OldTicks(db)
 
     /**
      * After the tick of [setId] is committed: lands what is still waiting, then rolls. Without a rest
@@ -58,7 +59,7 @@ class GameWriter(
      */
     suspend fun onTicked(setId: Long, restWasOver: Boolean) {
         land(fullRest = restWasOver, exceptSetId = setId)
-        rollMissing()
+        rollMissing(justTicked = setId)
         orLog("land a cast without a rest") {
             val restSec = game.restSecOf(setId)
             if (restSec != null && restSec <= 0) land(fullRest = false)
@@ -81,18 +82,26 @@ class GameWriter(
         if (game.isTicked(setId)) land(fullRest)
     }
 
-    /** Rolls the done normal sets of the workout in progress that have no cast. */
-    suspend fun rollMissing() {
+    /**
+     * Rolls the done normal sets of the workout in progress that have no cast, but none of [OldTicks]. The
+     * first call of all, at the first start after an install or update, is where the game begins.
+     */
+    suspend fun rollMissing() = rollMissing(justTicked = null)
+
+    private suspend fun rollMissing(justTicked: Long?) {
         orLog("compare the casts with their sets") { matchSets() }
         orLog("find the sets without a cast") {
-            for (set in game.setsToRoll()) orLog("roll a cast") { roll(set) }
+            val old = oldTicks.ids() ?: oldTicks.remember(exceptSetId = justTicked)
+            for (set in game.setsToRoll()) if (set.setId !in old) orLog("roll a cast") { roll(set) }
         }
     }
 
     /** Stores the days, and rolls and lands their casts, whose sizes have no rest bonus. */
     suspend fun settleSteps(read: Map<Long, Int>) = orLog("settle the steps") {
         val today = dayOf(clock())
-        val since = stepsSince() ?: today.also { meta.put(MetaEntity(GameMeta.STEPS_SINCE, "$it")) }
+        val stored = stepsSince()
+        val since = Walking.sinceDay(stored, today)
+        if (since != stored) meta.put(MetaEntity(GameMeta.STEPS_SINCE, "$since"))
         val known = game.stepDays().associate {
             it.epochDay to StepDay(it.epochDay, it.steps, it.counts, it.castsMade, it.baitEarned, it.xp)
         }

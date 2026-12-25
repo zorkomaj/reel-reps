@@ -87,7 +87,7 @@ private val testRoster = Roster(
 /** Every cast bites. */
 private val alwaysBites = GameConfig(bite = List(Outcome.entries.size) { 1.0 }, biteBase = 1.0)
 
-private fun AppDatabase.writer(
+internal fun AppDatabase.writer(
     clock: () -> Long,
     config: GameConfig = alwaysBites,
     roster: suspend () -> Roster = { testRoster },
@@ -112,6 +112,7 @@ class GameWriterTest {
         exercises = ExerciseRepository(db)
         writer = db.writer({ now })
         bench = exercises.createCustom("Bench", MuscleGroup.CHEST, SetKind.WEIGHT_REPS)
+        writer.rollMissing() // as at the first start of the app
         begin()
     }
 
@@ -523,6 +524,50 @@ class GameWriterTest {
         assertEquals(GameConfig.Default.setXp[Outcome.BEAT.ordinal], cast(set).xp)
     }
 
+    /** The app is updated in the middle of a workout, and the phone's clock may be changed after it. */
+    @Test
+    fun setsTickedBeforeTheGameBeganAreNeverRolled() = runBlocking {
+        for (clockChange in listOf(0L, -2 * DAY_MS, 2 * DAY_MS)) {
+            now = NOW + 60 * MINUTE_MS
+            withWorkoutFromBeforeTheGame { old, open, warmup ->
+                db.writer({ now }).rollMissing()
+                assertTrue(db.gameDao().casts().isEmpty())
+                now += clockChange
+
+                // Nor when they are ticked again, or become normal sets only now.
+                untick(old)
+                tick(old)
+                workouts.setType(warmup, SetType.NORMAL)
+                writer.reconcile()
+                assertTrue(db.gameDao().casts().isEmpty())
+
+                tick(open)
+                db.writer({ now }).rollMissing()
+                assertEquals(listOf(open), db.gameDao().casts().map { it.setId })
+            }
+        }
+    }
+
+    @Test
+    fun aTickThatComesBeforeTheGameHasBegunIsRolledAlone() = runBlocking {
+        withWorkoutFromBeforeTheGame { _, open, _ ->
+            tick(open)
+            assertEquals(listOf(open), db.gameDao().casts().map { it.setId })
+        }
+    }
+
+    @Test
+    fun aGameThatCannotBeginLeavesTheTick() = runBlocking {
+        withWorkoutFromBeforeTheGame { _, open, _ ->
+            db.openHelper.writableDatabase.execSQL(
+                "CREATE TRIGGER no_meta BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT, 'no'); END",
+            )
+            tick(open)
+            assertEquals(now, sets().single { it.id == open }.doneAtMs)
+            assertTrue(db.gameDao().casts().isEmpty())
+        }
+    }
+
     /** Like the set table: a set is compared with earlier workouts, not with the set before it. */
     @Test
     fun theWorkoutsOwnSetsAreNoHistory() = runBlocking {
@@ -549,6 +594,7 @@ class GameWriterTest {
             val others = WorkoutRepository(restored)
             restored.metaDao().put(MetaEntity(GameMeta.SEED, "42"))
             val exercise = ExerciseRepository(restored).createCustom("Bench", MuscleGroup.CHEST, SetKind.WEIGHT_REPS)
+            restored.writer({ now }).rollMissing()
             val workout = others.start(null, "Today", NOW)
             others.logExercise(workout, exercise, now, 40.0 to 10)
             restored.writer({ now }).rollMissing()
@@ -640,6 +686,21 @@ class GameWriterTest {
     }
 
     @Test
+    fun aFirstReadingWithTheClockSetAheadDoesNotKeepTheSeaClosed() = runBlocking {
+        val read = mapOf(TODAY - 1 to 5_000, TODAY to 5_000)
+        now += 30 * DAY_MS
+        writer.settleSteps(read)
+        assertTrue(db.gameDao().casts().isEmpty())
+
+        now -= 30 * DAY_MS
+        repeat(2) { writer.settleSteps(read) }
+
+        assertEquals("$TODAY", db.metaDao().get(GameMeta.STEPS_SINCE))
+        assertEquals(listOf(TODAY, TODAY), db.gameDao().casts().map { it.epochDay })
+        assertEquals(listOf(0, 2), db.gameDao().stepDays().map { it.castsMade })
+    }
+
+    @Test
     fun aDayWhoseCastsFailIsPaidLater() = runBlocking {
         val broken = db.writer({ now }, roster = { throw IOException("no roster") })
         broken.settleSteps(mapOf(TODAY to 4_000))
@@ -649,6 +710,26 @@ class GameWriterTest {
 
         assertEquals(1, db.gameDao().stepDays().single().castsMade)
         assertEquals(1, db.gameDao().casts().size)
+    }
+
+    /**
+     * As version 1 of the app leaves it: a workout in progress with a ticked set, an open one and a ticked
+     * warm-up, in a database of its own that no game has touched yet.
+     */
+    private suspend fun withWorkoutFromBeforeTheGame(test: suspend (old: Long, open: Long, warmup: Long) -> Unit) {
+        db.close()
+        db = inMemoryDatabase()
+        workouts = WorkoutRepository(db)
+        exercises = ExerciseRepository(db)
+        writer = db.writer({ now })
+        bench = exercises.createCustom("Bench", MuscleGroup.CHEST, SetKind.WEIGHT_REPS)
+        workoutId = workouts.start(null, "Today", NOW)
+        entryId = workouts.logExercise(workoutId, bench, now, 40.0 to 10)
+        val old = sets().single().id
+        val open = addSet()
+        val warmup = workouts.addSet(entryId, SetType.WARMUP, now)
+        workouts.setDone(warmup, now)
+        test(old, open, warmup)
     }
 
     private suspend fun begin() {
@@ -709,6 +790,7 @@ class GameControllerTest {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         writes = WriteQueue(scope)
         writer = db.writer({ now })
+        writer.rollMissing() // as at the first start of the app
         restTimer = RestTimer(db, writes, FakeRestAlarms(), FakeRestNotifier()) { now }
         val bench = ExerciseRepository(db).createCustom("Bench", MuscleGroup.CHEST, SetKind.WEIGHT_REPS)
         workoutId = workouts.start(null, "Today", NOW)

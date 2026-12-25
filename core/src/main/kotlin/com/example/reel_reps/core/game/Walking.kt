@@ -19,6 +19,12 @@ object Walking {
     private const val MIN_AVERAGE_DAYS = 7
 
     /**
+     * The day from which steps pay. [stored] is null before the first reading. One after [today] comes from a
+     * clock that was set ahead, and would keep the sea closed until then.
+     */
+    fun sinceDay(stored: Long?, today: Long): Long = minOf(stored ?: today, today)
+
+    /**
      * [read]: steps by day from Health Connect. [sinceDay]: the day access was first given.
      * One settlement for every day read up to [today], oldest first. Casts, bait and xp of a day only ever rise.
      */

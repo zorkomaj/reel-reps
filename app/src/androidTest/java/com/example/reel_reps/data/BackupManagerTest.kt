@@ -41,6 +41,7 @@ import com.example.reel_reps.data.db.WorkoutExerciseEntity
 import com.example.reel_reps.data.db.WorkoutSource
 import com.example.reel_reps.data.db.WorkoutStatus
 import com.example.reel_reps.data.db.WorkoutWithExercises
+import com.example.reel_reps.data.game.GameWriter
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CompletableDeferred
@@ -391,6 +392,68 @@ class BackupManagerTest {
         assertEquals(other.contents().workouts, app.contents().workouts)
     }
 
+    /** Its ticked sets have had their casts, or are from before the game. Only what is ticked from now on is cast. */
+    @Test
+    fun aWorkoutInProgressFromAFileOfFormat1IsNotCastAgain() = runTest {
+        app.seeded()
+        val writer = app.db.writer({ NOW })
+        writer.rollMissing()
+        val entry = app.workouts.logExercise(app.workouts.start(null, "Today", NOW), "squat", NOW)
+        repeat(2) { app.tick(writer, app.addSet(entry)) }
+        app.addSet(entry)
+        app.workouts.setDone(app.workouts.addSet(entry, SetType.WARMUP, NOW), NOW)
+        writer.landWaiting(fullRest = false)
+        val text = asFormat1(app.export())
+        val game = app.gameTotals()
+        assertEquals(listOf(2, 2), game.take(2))
+
+        repeat(2) {
+            assertFalse(app.restore(text).hasGame)
+            val afterRestart = app.db.writer({ NOW })
+            afterRestart.rollMissing()
+            val (warmup, first) = app.onlyExercise().sets
+            app.workouts.setDone(first.id, null)
+            afterRestart.reconcile()
+            app.tick(afterRestart, first.id)
+            app.workouts.setType(warmup.id, SetType.NORMAL)
+            afterRestart.reconcile()
+            afterRestart.landWaiting(fullRest = false)
+            assertEquals(game, app.gameTotals())
+        }
+
+        val open = app.onlyExercise().sets.single { it.doneAtMs == null }
+        app.tick(writer, open.id)
+        assertEquals(open.id, app.db.gameDao().casts().last().setId)
+        assertEquals(3, app.db.gameDao().casts().size)
+    }
+
+    @Test
+    fun aRestoredGameHasItsOwnCastsAndNoneForOldTicks() = runTest {
+        app.seeded()
+        val entry = app.workouts.logExercise(app.workouts.start(null, "Today", NOW), "squat", NOW, 100.0 to 5)
+        val writer = app.db.writer({ NOW })
+        writer.rollMissing()
+        app.tick(writer, app.addSet(entry))
+        app.addSet(entry)
+        val text = app.export()
+        assertNotEquals("", app.db.metaDao().get(GameMeta.OLD_TICKS))
+        assertFalse("ids mean nothing in a file", GameMeta.OLD_TICKS in BackupJson.decode(text).meta)
+
+        // The old ids can be those of other sets there.
+        val other = App().seeded()
+        val others = other.db.writer({ NOW })
+        others.rollMissing()
+        other.workouts.logSession("bench", NOW - DAY_MS, 60.0 to 8, 60.0 to 8)
+        repeat(2) {
+            assertTrue(other.restore(text).hasGame)
+            others.rollMissing()
+            val (_, cast, open) = other.onlyExercise().sets
+            assertEquals(listOf(cast.id), other.db.gameDao().casts().map { it.setId })
+            other.tick(others, open.id)
+            assertEquals(listOf(cast.id, open.id), other.db.gameDao().casts().map { it.setId })
+        }
+    }
+
     @Test
     fun aFileThatIsNotUtf8IsRefused() = runTest {
         app.seeded()
@@ -590,7 +653,8 @@ class BackupManagerTest {
      * set was removed, and to nothing. Needs the workouts of [fill].
      */
     private suspend fun App.fillGame() {
-        val finished = workouts.all().first { it.workout.title == "Session" }
+        // Not a session that a test has logged before.
+        val finished = workouts.all().last { it.workout.title == "Session" }
         val current = workouts.all().first { it.workout.title == "Today" }
         val (first, second) = finished.exercises.single().sets
         val (ticked, open) = current.exercises.single().sets
@@ -667,7 +731,27 @@ class BackupManagerTest {
         return onlySet().also { check(it.workoutExerciseId == entry) }.id.also { workouts.setDone(it, null) }
     }
 
-    private suspend fun App.onlySet() = workouts.all().single().exercises.single().sets.single()
+    private suspend fun App.onlyExercise() = workouts.all().single().exercises.single()
+
+    private suspend fun App.onlySet() = onlyExercise().sets.single()
+
+    /** 100 kg × 5, not ticked. */
+    private suspend fun App.addSet(entryId: Long): Long =
+        workouts.addSet(entryId, SetType.NORMAL, NOW).also { workouts.updateSet(it, 100.0, 5, null) }
+
+    private suspend fun App.tick(writer: GameWriter, setId: Long) {
+        workouts.setDone(setId, NOW)
+        writer.onTicked(setId, restWasOver = false)
+    }
+
+    /** Casts, catches and xp. */
+    private suspend fun App.gameTotals(): List<Int> =
+        listOf(db.gameDao().casts().size, db.gameDao().catches().size, db.gameDao().xpByWater().sumOf { it.xp })
+
+    /** As the app wrote it before the game. */
+    private fun asFormat1(text: String) = JsonObject(
+        Json.parseToJsonElement(text).jsonObject - setOf("casts", "stepDays", "tank") + ("format" to JsonPrimitive(1)),
+    ).toString()
 
     private suspend fun App.refusalOf(text: String): String = refusalOf(text.toByteArray())
 

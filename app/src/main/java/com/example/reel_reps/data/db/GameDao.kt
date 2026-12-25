@@ -88,6 +88,19 @@ interface GameDao {
     )
     suspend fun setsToRoll(): List<SetToRoll>
 
+    /** Of the workout in progress, warm-ups included. */
+    @Query(
+        """
+        SELECT s.id FROM set_entry s
+        JOIN workout_exercise we ON we.id = s.workoutExerciseId
+        JOIN workout w ON w.id = we.workoutId
+        WHERE w.status = 'IN_PROGRESS' AND s.doneAtMs IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM game_cast c WHERE c.setId = s.id)
+        ORDER BY s.id
+        """,
+    )
+    suspend fun tickedWithoutCast(): List<Long>
+
     /** The rest of the set's exercise in seconds, null if there is no such set. */
     @Query(
         "SELECT e.restSec FROM set_entry s JOIN workout_exercise we ON we.id = s.workoutExerciseId " +

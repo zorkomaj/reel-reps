@@ -126,4 +126,7 @@ object GameMeta {
 
     /** The epoch day of the first reading of steps. */
     const val STEPS_SINCE = "steps_since"
+
+    /** Row ids of sets, see `OldTicks`. Of this database only, so it is not in a backup. */
+    const val OLD_TICKS = "old_ticks"
 }

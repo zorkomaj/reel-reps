@@ -35,6 +35,7 @@ import com.example.reel_reps.data.db.WorkoutExerciseEntity
 import com.example.reel_reps.data.db.WorkoutSource
 import com.example.reel_reps.data.db.WorkoutStatus
 import com.example.reel_reps.data.db.WorkoutWithExercises
+import com.example.reel_reps.data.game.OldTicks
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.charset.CharacterCodingException
@@ -104,7 +105,8 @@ class BackupManager(
     /**
      * Replaces everything the owner has entered, the workout in progress included, with what is in
      * the file. The game is replaced too, its dice included, if the file has it; a file from before
-     * the game leaves it as it is, but for the casts still waiting, which are withdrawn. Throws
+     * the game leaves it as it is, but for the casts still waiting, which are withdrawn. Sets
+     * that come ticked and without a cast out of a file of either kind are never cast. Throws
      * [BackupFormatException], and changes nothing, if the file cannot be used. All restored rows get
      * new ids, so a change still under way to an old row finds nothing to change.
      */
@@ -115,7 +117,7 @@ class BackupManager(
                 checkUsable(backup)
                 clear()
                 if (backup.hasGame) clearGame() else db.gameBackupDao().withdrawWaiting()
-                write(backup)
+                write(backup).also { OldTicks(db).remember() }
             }
         }
     }
@@ -155,7 +157,7 @@ class BackupManager(
                 BackupStepDay(it.epochDay, it.steps, it.counts, it.castsMade, it.baitEarned, it.xp)
             },
             tank = db.gameBackupDao().tank().map { BackupTankPlace(it.place, serialsOfCatches.getValue(it.catchId)) },
-            meta = db.metaDao().all().associate { it.key to it.value },
+            meta = db.metaDao().all().associate { it.key to it.value } - GameMeta.OLD_TICKS,
         )
     }
 

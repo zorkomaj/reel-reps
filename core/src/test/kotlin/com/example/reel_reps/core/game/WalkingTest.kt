@@ -128,6 +128,27 @@ class WalkingTest {
     }
 
     @Test
+    fun stepsPaySinceTheFirstReadingButNeverSinceADayToCome() {
+        assertEquals(today, Walking.sinceDay(null, today))
+        assertEquals(today - 9, Walking.sinceDay(today - 9, today))
+        assertEquals(today, Walking.sinceDay(today, today))
+        assertEquals(today, Walking.sinceDay(today + 30, today))
+    }
+
+    /** What was read while the clock was ahead is stored, but has not been paid. */
+    @Test
+    fun aClockThatWasAheadPaysTodayOnceAndNoDayBefore() {
+        val read = mapOf(today - 1 to 10_000, today to 10_000)
+        val ahead = Walking.settle(read, emptyMap(), today + 30, Walking.sinceDay(null, today + 30))
+        assertEquals(0, ahead.sumOf { it.casts })
+
+        val since = Walking.sinceDay(today + 30, today)
+        val first = settle(read, ahead.rows(), since)
+        assertEquals(listOf(0, GameConfig.Default.seaCastsPerDay), first.map { it.casts })
+        assertEquals(0, settle(read, first.rows(), since).sumOf { it.casts })
+    }
+
+    @Test
     fun aDayStoredAsCountingKeepsCounting() {
         val day = today - 10
         val stored = StepDay(day, 4_000, counts = true, castsMade = 1, baitEarned = 2, xp = 20)
