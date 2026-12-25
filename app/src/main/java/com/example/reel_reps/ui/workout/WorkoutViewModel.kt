@@ -6,17 +6,22 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.reel_reps.AppContainer
-import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.core.logging.SetType
+import com.example.reel_reps.core.rest.RestState
 import com.example.reel_reps.data.ExerciseRepository
 import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.SetEntryEntity
+import com.example.reel_reps.data.db.WorkoutExerciseWithSets
 import com.example.reel_reps.data.db.WorkoutWithExercises
+import com.example.reel_reps.rest.RestTimer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -34,6 +39,7 @@ class WorkoutViewModel(
     private val workouts: WorkoutRepository,
     private val exercises: ExerciseRepository,
     private val writes: WriteQueue,
+    private val restTimer: RestTimer,
     private val clock: () -> Long,
 ) : ViewModel() {
     private val askValueSetId = MutableStateFlow<Long?>(null)
@@ -46,6 +52,17 @@ class WorkoutViewModel(
 
     /** Whether the database has answered, so that a null [state] really means no workout. */
     val ready: StateFlow<Boolean> = _ready.asStateFlow()
+
+    /** The rest that is running, or is over and not yet [restSeen]. */
+    val rest: StateFlow<RestState?> = restTimer.state
+
+    /** Whether to ask the owner to allow notifications, until [notificationsAnswered]. */
+    val askAboutNotifications: StateFlow<Boolean> = restTimer.askAboutNotifications
+
+    private val _restStarts = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Says so when a tick has started a rest, to whoever is listening at that moment. */
+    val restStarts: SharedFlow<Unit> = _restStarts.asSharedFlow()
 
     init {
         // The query runs again after any change to the workout tables, finished workouts included,
@@ -67,14 +84,20 @@ class WorkoutViewModel(
         writes.add { if (inProgress() == null) workouts.start(routineId, title, now) }
     }
 
-    /** Refused when the values are incomplete: [WorkoutUiState.askValueSetId] then names the set. */
+    /**
+     * Starts the rest of the exercise, from the time of the tap. Refused when the values are
+     * incomplete: [WorkoutUiState.askValueSetId] then names the set.
+     */
     fun tick(setId: Long) {
         val now = clock()
-        writeToSet(setId) { set, kind ->
+        writeToSet(setId) { set, exercise ->
             when {
                 set.doneAtMs != null -> Unit // a second tap keeps the time of the first
-                !set.perf(kind).canBeTicked() -> askValueSetId.value = setId
-                workouts.setDone(setId, now) -> stopAsking(setId)
+                !set.perf(exercise.exercise.kind).canBeTicked() -> askValueSetId.value = setId
+                workouts.setDone(setId, now) -> {
+                    stopAsking(setId)
+                    if (restTimer.start(exercise.exercise.restSec, exercise.entry.id, now)) _restStarts.tryEmit(Unit)
+                }
             }
         }
     }
@@ -85,8 +108,8 @@ class WorkoutViewModel(
      * Replaces all three values. A done set stays done and must stay loggable: values that could not
      * be ticked are refused like in [tick], and the logged ones are kept.
      */
-    fun edit(setId: Long, weightKg: Double?, reps: Int?, durationSec: Int?) = writeToSet(setId) { set, kind ->
-        if (set.doneAtMs != null && !SetPerf(kind, weightKg, reps, durationSec).canBeTicked()) {
+    fun edit(setId: Long, weightKg: Double?, reps: Int?, durationSec: Int?) = writeToSet(setId) { set, exercise ->
+        if (set.doneAtMs != null && !SetPerf(exercise.exercise.kind, weightKg, reps, durationSec).canBeTicked()) {
             askValueSetId.value = setId
         } else {
             workouts.updateSet(setId, weightKg, reps, durationSec)
@@ -148,12 +171,21 @@ class WorkoutViewModel(
         workouts.setNote(workoutExerciseId, note)
     }
 
+    fun nowMs(): Long = clock()
+
+    fun skipRest() = restTimer.skip()
+
+    /** The screen has shown for a while that [rest] is over. */
+    fun restSeen(rest: RestState) = restTimer.seen(rest)
+
+    fun notificationsAnswered() = restTimer.notificationsAnswered()
+
     /** Belongs to the exercise, so it is there again in the next workout. */
     fun setSettingsNote(exerciseId: String, note: String) = writeToWorkout { workout ->
         if (workout.exercises.any { it.exercise.id == exerciseId }) exercises.setSettingsNote(exerciseId, note)
     }
 
-    /** Runs after every write asked for before it, and completes even if the caller is cancelled. */
+    /** Ends the rest too. Runs after every write asked for before it, and completes even if the caller is cancelled. */
     suspend fun finish(): FinishResult {
         val now = clock()
         return writes.addAndAwait { finishInProgress(now) }
@@ -166,7 +198,10 @@ class WorkoutViewModel(
     suspend fun discard(): Boolean = writes.addAndAwait {
         val workout = inProgress()
         val empty = workout == null || workout.exercises.all { exercise -> exercise.sets.all { it.doneAtMs == null } }
-        if (empty && workout != null) workouts.discard(workout.workout.id)
+        if (empty && workout != null) {
+            workouts.discard(workout.workout.id)
+            restTimer.cancel()
+        }
         empty
     }
 
@@ -174,7 +209,9 @@ class WorkoutViewModel(
         val workout = inProgress() ?: return FinishResult.NothingDone
         val doneSets = workout.exercises.flatMap { it.sets }.count { it.type == SetType.NORMAL && it.doneAtMs != null }
         val ticked = workouts.finish(workout.workout.id, nowMs)
-        return if (ticked == 0) FinishResult.NothingDone else FinishResult.Finished(doneSets)
+        if (ticked == 0) return FinishResult.NothingDone
+        restTimer.cancel()
+        return FinishResult.Finished(doneSets)
     }
 
     private suspend fun inProgress(): WorkoutWithExercises? = workouts.observeInProgress().first()
@@ -193,15 +230,16 @@ class WorkoutViewModel(
     private fun writeToExercise(workoutExerciseId: Long, block: suspend (WorkoutWithExercises) -> Unit) =
         writeToWorkout { workout -> if (workout.exercises.any { it.entry.id == workoutExerciseId }) block(workout) }
 
-    private fun writeToSet(setId: Long, block: suspend (SetEntryEntity, SetKind) -> Unit) = writeToWorkout { workout ->
-        val exercise = workout.exercises.find { item -> item.sets.any { it.id == setId } }
-        if (exercise != null) block(exercise.sets.first { it.id == setId }, exercise.exercise.kind)
-    }
+    private fun writeToSet(setId: Long, block: suspend (SetEntryEntity, WorkoutExerciseWithSets) -> Unit) =
+        writeToWorkout { workout ->
+            val exercise = workout.exercises.find { item -> item.sets.any { it.id == setId } }
+            if (exercise != null) block(exercise.sets.first { it.id == setId }, exercise)
+        }
 
     companion object {
         fun factory(container: AppContainer, clock: () -> Long): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                WorkoutViewModel(container.workouts, container.exercises, container.workoutWrites, clock)
+                WorkoutViewModel(container.workouts, container.exercises, container.workoutWrites, container.restTimer, clock)
             }
         }
     }

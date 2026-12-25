@@ -47,7 +47,8 @@ object DemoMode {
                     when (value) {
                         "today" -> DemoRoutines.pushPullLegs(it)
                         "today-four" -> DemoRoutines.pushPullLegsAndFullBody(it)
-                        "workout", "workout-rest" -> DemoWorkouts.pushDay(it)
+                        "workout" -> DemoWorkouts.pushDay(it)
+                        "workout-rest" -> DemoWorkouts.pushDayResting(it)
                         "workout-kinds" -> DemoWorkouts.otherKinds(it)
                         "records" -> DemoRecords.sample(it)
                         "exercise-records", "history", "workout-detail" -> DemoRecords.sampleAndMixedDay(it)
@@ -71,6 +72,6 @@ object DemoMode {
     /** An earlier demo still on screen keeps its unlinked file; it is not closed under its feet. */
     private suspend fun freshContainer(context: Context): AppContainer = withContext(Dispatchers.IO) {
         context.deleteDatabase(DATABASE_NAME)
-        AppContainer(context, DATABASE_NAME).also { it.librarySeeder.seed() }
+        AppContainer(context, DATABASE_NAME, NoRestAlarms, NoRestNotifier).also { it.librarySeeder.seed() }
     }
 }

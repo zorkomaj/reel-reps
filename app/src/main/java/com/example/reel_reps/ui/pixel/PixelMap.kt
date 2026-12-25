@@ -24,8 +24,11 @@ class PixelMap(val width: Int, val height: Int, val argb: IntArray) {
 }
 
 /** The mockup's `R` and `disc` drawing helpers. Whatever falls outside the drawing is cut off. */
-class PixelPainter(private val width: Int, private val height: Int) {
-    private val argb = IntArray(width * height)
+class PixelPainter private constructor(private val width: Int, private val height: Int, private val argb: IntArray) {
+    constructor(width: Int, height: Int) : this(width, height, IntArray(width * height))
+
+    /** Goes on from a copy of [start]. */
+    constructor(start: PixelMap) : this(start.width, start.height, start.argb.copyOf())
 
     fun rect(color: Color, x: Int, y: Int, w: Int = 1, h: Int = 1) {
         val value = color.toArgb()

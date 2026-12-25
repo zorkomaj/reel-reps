@@ -16,6 +16,7 @@ class ReelRepsApplication : Application() {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) logSlowMainThreadWork()
         container = AppContainer(this)
         container.applicationScope.launch { seedLibrary() }
+        container.restTimer // brings back a rest that is still running, with its alarm
     }
 
     private fun logSlowMainThreadWork() =

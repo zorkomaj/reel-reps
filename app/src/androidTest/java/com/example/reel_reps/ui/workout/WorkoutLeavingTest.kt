@@ -1,26 +1,33 @@
 package com.example.reel_reps.ui.workout
 
 import android.os.SystemClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -39,9 +46,14 @@ import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.AppDatabase
 import com.example.reel_reps.data.inMemoryDatabase
+import com.example.reel_reps.rest.FakeRestAlarms
+import com.example.reel_reps.rest.FakeRestNotifier
+import com.example.reel_reps.rest.RestTimer
+import com.example.reel_reps.ui.pixel.LocalReducedMotion
 import com.example.reel_reps.ui.pixel.Pal
 import com.example.reel_reps.ui.pixel.PixelGridProvider
 import com.example.reel_reps.ui.pixel.PixelOverlayHost
+import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,9 +85,15 @@ class WorkoutLeavingTest {
     private lateinit var exerciseId: String
     private val store = ViewModelStore()
     private lateinit var viewModel: WorkoutViewModel
+    private val alarms = FakeRestAlarms()
+    private val notifier = FakeRestNotifier()
+
+    @Volatile
+    private var now = NOW + 1
 
     @Volatile
     private var timesLeft = 0
+    private var reducedMotion = false
 
     @Before
     fun setUp() {
@@ -106,14 +124,22 @@ class WorkoutLeavingTest {
     }
 
     private fun show() {
-        val factory = viewModelFactory { initializer { WorkoutViewModel(workouts, exercises, writes) { NOW + 1 } } }
-        viewModel = ViewModelProvider(store, factory)[WorkoutViewModel::class.java]
-        compose.setContent {
-            PixelGridProvider {
-                PixelOverlayHost { WorkoutScreen(viewModel, onPickExercise = {}, onFinished = { timesLeft++ }) }
-            }
-        }
+        createViewModel()
+        compose.setContent { Screen() }
         waitFor(tick("1"))
+    }
+
+    private fun createViewModel() {
+        val rest = RestTimer(db, writes, alarms, notifier) { now }
+        val factory = viewModelFactory { initializer { WorkoutViewModel(workouts, exercises, writes, rest) { now } } }
+        viewModel = ViewModelProvider(store, factory)[WorkoutViewModel::class.java]
+    }
+
+    @Composable
+    private fun Screen() = CompositionLocalProvider(LocalReducedMotion provides reducedMotion) {
+        PixelGridProvider {
+            PixelOverlayHost { WorkoutScreen(viewModel, onPickExercise = {}, onFinished = { timesLeft++ }) }
+        }
     }
 
     private fun tick(set: String) = isToggleable() and hasContentDescription("Set $set done")
@@ -388,6 +414,152 @@ class WorkoutLeavingTest {
         tapAt(ok)
         compose.mainClock.autoAdvance = true
         waitUntil { !shows(NOT_SAVED) }
+    }
+
+    private fun setRestSec(seconds: Int) = runBlocking { exercises.setRestSec(exerciseId, seconds) }
+
+    /** The phone's time and the test's own go on together. */
+    private fun letPass(ms: Long) {
+        now += ms
+        compose.mainClock.advanceTimeBy(maxOf(200, minOf(ms, 5_000)))
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun aRestCountsDownAndSaysWhenItIsOver() {
+        setRestSec(90)
+        show()
+        compose.onNodeWithText("Next rest").assertIsDisplayed()
+        button("Reel in").assertDoesNotExist()
+        compose.onNode(tick("1")).performClick()
+        waitFor(hasText("1:30"))
+        compose.onNodeWithText("Casting").assertExists()
+        letPass(1_000)
+        compose.onNodeWithText("Rest").assertExists()
+        compose.onNodeWithText("1:29").assertExists()
+        button("Reel in").assertIsDisplayed()
+        letPass(88_500)
+        compose.onNodeWithText("0:01").assertExists()
+        letPass(500)
+        compose.onNodeWithText("Rest over").assertIsDisplayed()
+        compose.onNodeWithText("0:00").assertExists()
+        button("Reel in").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(4_100)
+        waitFor(hasText("Next rest"))
+        compose.onNodeWithText("1:30").assertExists()
+        assertEquals(null, alarms.atMs)
+    }
+
+    @Test
+    fun reelInEndsTheRest() {
+        show()
+        compose.onNode(tick("1")).performClick()
+        waitFor(hasText("Reel in"))
+        val atLeast = 48 * InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        val size = button("Reel in").fetchSemanticsNode().touchBoundsInRoot
+        assertTrue("$size", size.width >= atLeast - .5f && size.height >= atLeast - .5f)
+        button("Reel in").performClick()
+        waitFor(hasText("Next rest"))
+        button("Reel in").assertDoesNotExist()
+        assertEquals(null, notifier.countdown)
+        compose.onNode(tick("1")).assertIsOn()
+    }
+
+    private val list get() = compose.onNode(hasScrollToNodeAction())
+
+    /** Far enough down for the pier to be out of sight. */
+    private fun scrollDownTo(set: String) {
+        repeat(6) { viewModel.addSet(viewModel.state.value!!.exercises.single().workoutExerciseId) }
+        waitUntil { viewModel.state.value!!.exercises.single().sets.size == 9 }
+        list.performScrollToNode(tick(set))
+        list.performScrollToNode(hasText("+ Add exercise"))
+        compose.onNodeWithText("Next rest").assertIsNotDisplayed()
+    }
+
+    private fun assertPierInSight(inSight: Boolean, label: String) {
+        val shown = compose.onAllNodes(hasText(label)).fetchSemanticsNodes().any { it.boundsInRoot.bottom > 0 }
+        assertEquals("pier in sight", inSight, shown)
+    }
+
+    @Test
+    fun aTickThatStartsARestBringsThePierBack() {
+        show()
+        scrollDownTo("9")
+        compose.onNode(tick("9")).performClick()
+        waitFor(hasText("Reel in"))
+        compose.waitForIdle()
+        button("Reel in").assertIsDisplayed()
+        // The same again, after the owner has put a finger on the list in the middle of the way.
+        list.performScrollToNode(hasText("+ Add exercise"))
+        compose.onNode(tick("8")).performClick()
+        waitFor(hasText("Reel in"))
+        compose.waitForIdle()
+        button("Reel in").assertIsDisplayed()
+    }
+
+    @Test
+    fun aTickWithoutARestLeavesTheListAlone() {
+        setRestSec(0)
+        show()
+        scrollDownTo("9")
+        val before = compose.onNode(tick("9")).fetchSemanticsNode().boundsInRoot.top
+        compose.onNode(tick("9")).performClick()
+        waitFor(tick("9") and isOn())
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertPierInSight(false, "Next rest")
+        val after = compose.onNode(tick("9")).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("moved from $before to $after", abs(after - before) < 60)
+    }
+
+    /** In the next frame, without a way there. */
+    @Test
+    fun reducedMotionJumpsToThePier() {
+        reducedMotion = true
+        show()
+        scrollDownTo("9")
+        compose.mainClock.autoAdvance = false
+        compose.onNode(tick("9")).performClick()
+        var frames = 0
+        advanceUntil {
+            if (viewModel.rest.value != null) frames++
+            shows("Reel in") && compose.onAllNodes(hasText("Reel in")).fetchSemanticsNodes().single().boundsInRoot.top > 0
+        }
+        val top = button("Reel in").fetchSemanticsNode().boundsInRoot.top
+        repeat(10) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals("still on its way after $frames frames", top, button("Reel in").fetchSemanticsNode().boundsInRoot.top)
+    }
+
+    /** As after a page that was opened over the workout, or a turn of the phone. */
+    @Test
+    fun comingBackKeepsTheOpenedExerciseAndThePlace() {
+        runBlocking {
+            val workoutId = workouts.observeInProgress().first()!!.workout.id
+            for (name in listOf("Fly", "Dip", "Row")) {
+                workouts.addExercise(workoutId, exercises.createCustom(name, MuscleGroup.CHEST, SetKind.WEIGHT_REPS), NOW)
+            }
+        }
+        createViewModel()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { Screen() }
+        waitFor(tick("1"))
+        val row = SemanticsMatcher("opens Row") { node ->
+            node.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }.any { it.startsWith("Open Row") }
+        }
+        list.performScrollToNode(row)
+        compose.onNode(row).performClick()
+        waitUntil { compose.onAllNodes(row).fetchSemanticsNodes().isEmpty() }
+        list.performScrollToNode(isHeading() and hasText("Row"))
+        compose.waitForIdle()
+        val heading = isHeading() and hasText("Row")
+        val before = compose.onNode(heading).fetchSemanticsNode().boundsInRoot.top
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        waitFor(heading)
+        compose.waitForIdle()
+        assertEquals(before, compose.onNode(heading).fetchSemanticsNode().boundsInRoot.top)
+        compose.onNode(row).assertDoesNotExist()
     }
 
     @Test

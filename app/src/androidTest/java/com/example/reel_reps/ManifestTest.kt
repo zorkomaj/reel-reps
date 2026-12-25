@@ -19,6 +19,23 @@ class ManifestTest {
         assertFalse((info.requestedPermissions ?: emptyArray()).contains(android.Manifest.permission.INTERNET))
     }
 
+    /** The rest timer's one and nothing for a restart of the phone, which ends a rest. */
+    @Test
+    fun requestsExactAlarmsOnly() {
+        val info = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS)
+        assertEquals(
+            setOf(android.Manifest.permission.USE_EXACT_ALARM),
+            info.requestedPermissions.orEmpty().filter { it.startsWith("android.permission.") }.toSet(),
+        )
+    }
+
+    @Test
+    fun noOtherAppCanEndARest() {
+        val info = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_RECEIVERS)
+        val receiver = info.receivers.orEmpty().single { it.name.endsWith(".RestAlarmReceiver") }
+        assertFalse(receiver.exported)
+    }
+
     @Test
     fun cloudBackupIsOff() {
         assertEquals(0, ctx.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)

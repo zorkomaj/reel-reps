@@ -311,4 +311,7 @@ interface MetaDao {
 
     @Upsert
     suspend fun put(meta: MetaEntity)
+
+    @Query("DELETE FROM meta WHERE `key` = :key")
+    suspend fun delete(key: String)
 }

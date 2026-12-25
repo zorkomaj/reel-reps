@@ -4,11 +4,14 @@ import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.core.logging.SetType
+import kotlinx.coroutines.flow.first
 
 private const val DAY_MS = 86_400_000L
 
 /** 24:10, the time on the mockup's workout. */
 private const val ELAPSED_MS = (24 * 60 + 10) * 1_000L
+
+private const val MOCKUP_REST_SEC = 90
 
 /** Sample workouts in progress, for a demo's own container only. */
 internal object DemoWorkouts {
@@ -24,7 +27,20 @@ internal object DemoWorkouts {
         val lastTime = listOf(CHEST_PRESS to kg(45.0, 10), CHEST_FLY to kg(32.0, 12), pushdown to kg(20.0, 12))
         container.logPastWorkout(lastTime.map { (id, perf) -> id to List(3) { SetType.NORMAL to perf } })
         container.exercises.setSettingsNote(CHEST_PRESS, "Seat 4 · Pin 7")
+        container.exercises.setRestSec(CHEST_PRESS, MOCKUP_REST_SEC)
         container.startWorkout("Push day", lastTime.map { it.first })
+    }
+
+    /** The same after its first set, which beat the last one, with the rest nearly at the mockup's 0:17. */
+    suspend fun pushDayResting(container: AppContainer) {
+        pushDay(container)
+        val exercise = container.workouts.observeInProgress().first()!!.exercises.first()
+        val set = exercise.sets.first()
+        val tickedAtMs = System.currentTimeMillis() - (MOCKUP_REST_SEC - 25) * 1_000L
+        container.workouts.updateSet(set.id, 45.0, 11, null)
+        container.workouts.setDone(set.id, tickedAtMs)
+        val timer = container.restTimer
+        container.workoutWrites.addAndAwait { timer.start(MOCKUP_REST_SEC, exercise.entry.id, tickedAtMs) }
     }
 
     /** One exercise of every kind the mockup does not show. A warm-up and a few sets are ticked. */

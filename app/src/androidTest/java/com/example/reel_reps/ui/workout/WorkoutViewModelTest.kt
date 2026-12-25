@@ -25,6 +25,9 @@ import com.example.reel_reps.data.logExercise
 import com.example.reel_reps.data.logSession
 import com.example.reel_reps.data.setsOf
 import com.example.reel_reps.data.targetContext
+import com.example.reel_reps.rest.FakeRestAlarms
+import com.example.reel_reps.rest.FakeRestNotifier
+import com.example.reel_reps.rest.RestTimer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +40,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
@@ -45,6 +49,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -60,6 +65,9 @@ class WorkoutViewModelTest {
     private lateinit var exercises: ExerciseRepository
     private lateinit var writeScope: CoroutineScope
     private lateinit var writes: WriteQueue
+    private lateinit var restTimer: RestTimer
+    private val alarms = FakeRestAlarms()
+    private val notifier = FakeRestNotifier()
     private val stores = mutableListOf<ViewModelStore>()
     private val viewModelJobs = mutableListOf<Job>()
 
@@ -74,6 +82,7 @@ class WorkoutViewModelTest {
         exercises = ExerciseRepository(db)
         writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         writes = WriteQueue(writeScope)
+        restTimer = RestTimer(db, writes, alarms, notifier) { now }
     }
 
     @After
@@ -671,6 +680,130 @@ class WorkoutViewModelTest {
         assertEquals(Removal.Removed, viewModel.removeSet(-1))
     }
 
+    private suspend fun settle() = writes.addAndAwait {}
+
+    /** A view model on one exercise whose three sets have their values. */
+    private suspend fun readyToTick(restSec: Int = 90): Pair<WorkoutViewModel, List<Long>> {
+        val bench = exercise("Bench")
+        exercises.setRestSec(bench, restSec)
+        val viewModel = startedWith(bench)
+        val sets = viewModel.awaitWorkout().rows().map { it.id }
+        for (id in sets) viewModel.edit(id, 45.0, 10, null)
+        settle()
+        return viewModel to sets
+    }
+
+    @Test
+    fun aTickStartsTheRestFromTheTimeOfTheTap() = runTest {
+        val (viewModel, sets) = readyToTick()
+        val gate = CompletableDeferred<Unit>()
+        writes.add { gate.await() }
+        viewModel.tick(sets.first())
+        now = NOW + 5_000
+        gate.complete(Unit)
+        settle()
+        val rest = viewModel.rest.value
+        assertEquals(NOW + 90_000 to 90, rest?.endsAtMs to rest?.totalSec)
+        assertEquals(viewModel.awaitWorkout().exercises.single().workoutExerciseId, rest?.workoutExerciseId)
+        assertEquals(NOW + 90_000, alarms.atMs)
+    }
+
+    @Test
+    fun onlyATickThatStartsARestSaysSo() = runTest {
+        val (viewModel, sets) = readyToTick()
+        var starts = 0
+        val listening = launch(Dispatchers.Unconfined) { viewModel.restStarts.collect { starts++ } }
+        viewModel.tick(sets[0])
+        settle()
+        assertEquals(1, starts)
+        now = NOW + 30_000
+        viewModel.tick(sets[0]) // done already
+        viewModel.edit(sets[1], null, null, null)
+        viewModel.tick(sets[1]) // refused
+        settle()
+        assertEquals(1, starts)
+        assertEquals("the first rest goes on", NOW + 90_000, viewModel.rest.value?.endsAtMs)
+        viewModel.tick(sets[2])
+        settle()
+        assertEquals(2, starts)
+        assertEquals(NOW + 120_000, viewModel.rest.value?.endsAtMs)
+        listening.cancel()
+    }
+
+    @Test
+    fun anExerciseWithoutARestStartsNone() = runTest {
+        val (viewModel, sets) = readyToTick(restSec = 0)
+        var starts = 0
+        val listening = launch(Dispatchers.Unconfined) { viewModel.restStarts.collect { starts++ } }
+        viewModel.tick(sets.first())
+        settle()
+        assertNotNull(storedSet(sets.first())?.doneAtMs)
+        assertEquals(0, starts)
+        assertNoRest(viewModel)
+        listening.cancel()
+    }
+
+    private fun assertNoRest(viewModel: WorkoutViewModel) {
+        assertNull(viewModel.rest.value)
+        assertNull(alarms.atMs)
+        assertNull(notifier.countdown)
+        assertFalse(notifier.over)
+    }
+
+    /** All asked for while the queue is held up, so that nothing but the order of asking counts. */
+    private suspend fun allAtOnce(vararg asked: suspend () -> Unit) = withContext(Dispatchers.Default) {
+        val gate = CompletableDeferred<Unit>()
+        writes.add { gate.await() }
+        val waiting = asked.map { async(start = CoroutineStart.UNDISPATCHED) { it() } }
+        gate.complete(Unit)
+        waiting.joinAll()
+        settle()
+    }
+
+    @Test
+    fun aFinishEndsTheRestWhateverIsAskedForAroundIt() = runTest {
+        repeat(4) { case ->
+            val (viewModel, sets) = readyToTick()
+            val tick: suspend () -> Unit = { viewModel.tick(sets[0]) }
+            val lateTick: suspend () -> Unit = { viewModel.tick(sets[1]) }
+            val finish: suspend () -> Unit = { viewModel.finish() }
+            when (case) {
+                0 -> allAtOnce(tick, finish)
+                1 -> allAtOnce(tick, finish, lateTick)
+                2 -> allAtOnce(tick, lateTick, finish, finish)
+                3 -> {
+                    allAtOnce(tick)
+                    now = NOW + 90_000
+                    restTimer.onAlarm()
+                    assertTrue(notifier.over)
+                    allAtOnce(finish)
+                }
+            }
+            assertNull("case $case", workouts.observeInProgress().first())
+            assertNoRest(viewModel)
+            now = NOW
+        }
+    }
+
+    @Test
+    fun aDiscardEndsTheRestOnlyWithTheWorkout() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.discard() })
+        assertEquals("kept, with its rest", NOW + 90_000, viewModel.rest.value?.endsAtMs)
+        allAtOnce({ viewModel.untick(sets[0]) }, { viewModel.discard() }, { viewModel.tick(sets[1]) })
+        assertNull(workouts.observeInProgress().first())
+        assertNoRest(viewModel)
+    }
+
+    @Test
+    fun skippingAndTickingHappenInTheOrderOfTheTaps() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.skipRest() })
+        assertNoRest(viewModel)
+        allAtOnce({ viewModel.tick(sets[1]) }, { viewModel.skipRest() }, { viewModel.tick(sets[2]) })
+        assertEquals(NOW + 90_000, viewModel.rest.value?.endsAtMs)
+    }
+
     @Test
     fun discardLeavesNoWorkout() = runTest {
         val viewModel = startedWith(exercise("Bench"))
@@ -717,7 +850,7 @@ class WorkoutViewModelTest {
     private fun viewModel(store: ViewModelStore = ViewModelStore()): WorkoutViewModel {
         stores += store
         val factory = viewModelFactory {
-            initializer { WorkoutViewModel(workouts, exercises, writes) { now } }
+            initializer { WorkoutViewModel(workouts, exercises, writes, restTimer) { now } }
         }
         return ViewModelProvider(store, factory)[WorkoutViewModel::class.java]
             .also { viewModelJobs += it.viewModelScope.coroutineContext.job }

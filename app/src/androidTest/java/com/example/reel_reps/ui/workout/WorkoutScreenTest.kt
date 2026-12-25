@@ -388,7 +388,7 @@ class WorkoutScreenTest {
             waitForDone(set)
         }
         // From the top, so that a remembered place in the list cannot pass for the right one.
-        list.performScrollToNode(hasText("Next rest"))
+        list.performScrollToNode(hasText("Reel in"))
         compose.onNodeWithText("Today").performClick()
         waitFor(isHeading() and hasText("Today"))
         compose.onNode(hasContentDescription("Workout in progress")).performClick()

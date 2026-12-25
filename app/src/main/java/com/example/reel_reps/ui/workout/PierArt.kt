@@ -8,9 +8,23 @@ import com.example.reel_reps.ui.pixel.PixelIcons
 import com.example.reel_reps.ui.pixel.PixelMap
 import com.example.reel_reps.ui.pixel.PixelPainter
 import com.example.reel_reps.ui.pixel.noise
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.sin
+
+/** What the rod's line is doing. */
+sealed interface Tackle {
+    /** Nobody is resting: the float hangs from the rod. */
+    data object Hanging : Tackle
+
+    /** The cast, from 0 at the rod's tip to 1 in the water. */
+    data class Flying(val progress: Double) : Tackle
+    data object Bobbing : Tackle
+
+    /** In the water and quite still: the end of a rest. */
+    data object Settled : Tackle
+}
 
 /**
  * The sea scene of UI spec 5.7, ported from the mockup's drawing code. x counts from the left edge
@@ -21,9 +35,6 @@ object PierArt {
     private const val WIDTH = PixelGrid.COLUMN_ART
     private const val HORIZON = 42
 
-    /** The moment of the mockup's clock at which its reference picture was taken. */
-    const val STILL_SECONDS = 4.3
-
     private val GULL = listOf("..ww....", ".wkwo...", "..wwwww.", "..wwsSSS", "...wwsZ.", "....o...")
     private val GULL_DUCKED = listOf("........", "..ww....", ".wkwwww.", "..wwsSSS", "...wwsZ.", "....o...")
     private val GULL_COLORS = mapOf(
@@ -33,27 +44,37 @@ object PierArt {
     /** Ordered dither thresholds, 4 × 4. */
     private val BAYER = intArrayOf(0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
 
-    /** Nobody resting: the float hangs from the rod over the water. */
-    fun idle(seconds: Double, columnsLeft: Int = 0, columnsRight: Int = 0): PixelMap =
-        Canvas(columnsLeft, columnsRight).apply {
-            sky()
-            headland()
-            sea()
+    /** The scene at a time of the mockup's clock. */
+    fun scene(seconds: Double, tackle: Tackle, columnsLeft: Int = 0, columnsRight: Int = 0): PixelMap {
+        val still = backdrops.getOrPut(columnsLeft to columnsRight) {
+            Canvas(columnsLeft, PixelPainter(columnsLeft + WIDTH + columnsRight, HEIGHT), columnsRight).apply {
+                sky()
+                headland()
+                sea()
+            }.finish()
+        }
+        return Canvas(columnsLeft, PixelPainter(still), columnsRight).apply {
             clouds(seconds)
             waves(seconds)
             pier(seconds)
             rod()
-            rect(Pal.white, ROD_TIP_X, ROD_TIP_Y, 1, 19) // the line
-            float(ROD_TIP_X, 46)
+            tackle(tackle, quarter(seconds))
         }.finish()
+    }
+
+    /** What never moves, drawn once for each width: in practice there is one. */
+    private val backdrops = ConcurrentHashMap<Pair<Int, Int>, PixelMap>()
 
     private const val ROD_TIP_X = 113
     private const val ROD_TIP_Y = 22
 
-    private class Canvas(private val left: Int, right: Int) {
+    /** Where the float lies in the water. */
+    private const val FLOAT_X = 84
+    private const val FLOAT_Y = 62
+
+    private class Canvas(private val left: Int, private val painter: PixelPainter, right: Int) {
         private val from = -left
         private val to = WIDTH + right
-        private val painter = PixelPainter(to - from, HEIGHT)
 
         fun finish() = painter.finish()
 
@@ -170,6 +191,55 @@ object PierArt {
             }
             rect(Pal.ink, 144, 46, 3, 4)
             rect(Pal.mist, 145, 47, 2, 2)
+        }
+
+        fun tackle(tackle: Tackle, quarter: Int) {
+            when (tackle) {
+                Tackle.Hanging -> {
+                    rect(Pal.white, ROD_TIP_X, ROD_TIP_Y, 1, 19) // the line
+                    float(ROD_TIP_X, 46)
+                }
+                is Tackle.Flying -> {
+                    val s = tackle.progress
+                    val lift = sin(s * 3.14) * 14
+                    cast(ROD_TIP_X + (FLOAT_X - ROD_TIP_X) * s, ROD_TIP_Y + (FLOAT_Y - ROD_TIP_Y) * s - lift)
+                }
+                Tackle.Bobbing -> {
+                    val y = FLOAT_Y + (quarter shr 1 and 1)
+                    slack(FLOAT_X.toDouble(), y.toDouble())
+                    val out = quarter % 8
+                    rect(Pal.white, FLOAT_X - 6 - out, y + 3, 4 + out)
+                    rect(Pal.white, FLOAT_X + 4, y + 3, 4 + out)
+                    rect(Pal.aqua, FLOAT_X - 9, y + 5, 19)
+                    afloat(FLOAT_X, y)
+                }
+                Tackle.Settled -> {
+                    slack(FLOAT_X.toDouble(), FLOAT_Y.toDouble())
+                    rect(Pal.aqua, FLOAT_X - 9, FLOAT_Y + 5, 19)
+                    afloat(FLOAT_X, FLOAT_Y)
+                }
+            }
+        }
+
+        private fun cast(x: Double, y: Double) {
+            slack(x, y)
+            afloat(floor(x + .5).toInt(), floor(y + .5).toInt())
+        }
+
+        /** The line from the rod to the float at [x], [y], hanging through in the middle. */
+        private fun slack(x: Double, y: Double) {
+            for (i in 0..30) {
+                val s = i / 30.0
+                val lineY = ROD_TIP_Y + (y - 9 - ROD_TIP_Y) * s + sin(s * 3.14) * 5
+                rect(Pal.white, (ROD_TIP_X + (x - ROD_TIP_X) * s).toInt(), lineY.toInt())
+            }
+        }
+
+        /** The float with the water in front of its lower half. */
+        private fun afloat(x: Int, y: Int) {
+            float(x, y + 1)
+            rect(Pal.sea, x - 6, y + 2, 13, 5)
+            rect(Pal.white, x - 3, y + 1, 7)
         }
 
         /** A quill float, with its water line at [y]. */

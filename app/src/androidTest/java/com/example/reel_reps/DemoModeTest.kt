@@ -1,6 +1,7 @@
 package com.example.reel_reps
 
 import android.app.ActivityManager
+import android.app.NotificationManager
 import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
@@ -9,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -176,6 +178,18 @@ class DemoModeTest {
             assertSame(activity, resumed())
             assertFalse(activity.isFinishing)
             assertShows("Records", "Workout in progress", AppContainer.DATABASE_NAME)
+        }
+    }
+
+    @Test
+    fun theRestDemoShowsARestInsideTheAppOnly() {
+        launch("workout-rest").use {
+            compose.waitUntil(20_000) {
+                compose.onAllNodes(hasText("Reel in")).fetchSemanticsNodes().isNotEmpty()
+            }
+            val shown = context.getSystemService(NotificationManager::class.java).activeNotifications
+            assertEquals("notifications", 0, shown.size)
+            assertEquals(null, real.restTimer.state.value)
         }
     }
 

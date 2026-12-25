@@ -4,6 +4,7 @@ import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.Outcome
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetPerf
+import com.example.reel_reps.core.rest.RestPhase
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -13,6 +14,12 @@ class WorkoutTextTest {
     private val bodyweight = SetPerf(SetKind.BODYWEIGHT_REPS, reps = 10)
     private val assisted = SetPerf(SetKind.ASSISTED, 25.0, 8)
     private val timed = SetPerf(SetKind.TIMED, durationSec = 40)
+
+    @Test
+    fun labelsOfTheRestClock() {
+        assertEquals("Next rest", restLabel(null))
+        assertEquals(listOf("Casting", "Rest", "Rest", "Rest over"), RestPhase.entries.map(::restLabel))
+    }
 
     @Test
     fun previousOfEveryKind() {

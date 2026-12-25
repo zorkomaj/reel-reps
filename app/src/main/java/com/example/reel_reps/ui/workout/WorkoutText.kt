@@ -4,6 +4,7 @@ import com.example.reel_reps.core.logging.NumberEntry
 import com.example.reel_reps.core.logging.Outcome
 import com.example.reel_reps.core.logging.SetKind
 import com.example.reel_reps.core.logging.SetPerf
+import com.example.reel_reps.core.rest.RestPhase
 import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -49,6 +50,14 @@ fun volumeText(kg: Double): String = DecimalFormat("#,##0.##", DecimalFormatSymb
 
 /** `3:00`. */
 fun restText(seconds: Int): String = "%d:%02d".format(Locale.ROOT, seconds / 60, seconds % 60)
+
+/** Over the clock of the pier scene. Without a [phase] nobody is resting. */
+fun restLabel(phase: RestPhase?): String = when (phase) {
+    null -> "Next rest"
+    RestPhase.CASTING -> "Casting"
+    RestPhase.RESTING, RestPhase.SETTLING -> "Rest"
+    RestPhase.OVER -> "Rest over"
+}
 
 /** `Set 2`, or `Warm-up set`: a warm-up has no number. */
 fun setName(label: String): String = if (label == WARMUP_LABEL) "Warm-up set" else "Set $label"

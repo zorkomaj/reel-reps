@@ -13,12 +13,22 @@ import com.example.reel_reps.data.WorkoutExporter
 import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.WriteQueue
 import com.example.reel_reps.data.db.AppDatabase
+import com.example.reel_reps.rest.AndroidRestAlarms
+import com.example.reel_reps.rest.AndroidRestNotifier
+import com.example.reel_reps.rest.RestAlarms
+import com.example.reel_reps.rest.RestNotifier
+import com.example.reel_reps.rest.RestTimer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /** The app's single instances, wired by hand around one database file. Creating it opens no file. */
-class AppContainer(context: Context, databaseName: String = DATABASE_NAME) {
+class AppContainer(
+    context: Context,
+    databaseName: String = DATABASE_NAME,
+    restAlarms: RestAlarms = AndroidRestAlarms(context.applicationContext),
+    restNotifier: RestNotifier = AndroidRestNotifier(context.applicationContext),
+) {
     private val appContext = context.applicationContext
 
     val database: AppDatabase =
@@ -34,6 +44,9 @@ class AppContainer(context: Context, databaseName: String = DATABASE_NAME) {
     val routines by lazy { RoutineRepository(database) }
     val workouts by lazy { WorkoutRepository(database) }
     val measurements by lazy { MeasurementRepository(database) }
+
+    /** Its first use brings back the rest that was running when the process last ended. */
+    val restTimer by lazy { RestTimer(database, workoutWrites, restAlarms, restNotifier, System::currentTimeMillis) }
 
     val librarySeeder by lazy {
         LibrarySeeder(database) { appContext.assets.open("exercises.json").use { it.readBytes() } }

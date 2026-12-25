@@ -4,9 +4,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.example.reel_reps.ui.today.IslandArt
 import com.example.reel_reps.ui.workout.PierArt
+import com.example.reel_reps.ui.workout.Tackle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+/** The moment of the mockup's clock at which its reference pictures were taken. */
+private const val REFERENCE_SECONDS = 4.3
 
 /** Expected pixels were worked out by hand from the drawing code in the UI spec, section 5. */
 class SpriteArtTest {
@@ -174,16 +178,35 @@ class SpriteArtTest {
      */
     @Test
     fun pierSceneMatchesTheReferencePicture() {
-        val scene = PierArt.idle(PierArt.STILL_SECONDS)
+        val scene = PierArt.scene(REFERENCE_SECONDS, Tackle.Hanging)
         assertEquals(206, scene.width)
         assertEquals(84, scene.height)
         assertEquals("2c5b4528", hash(scene))
     }
 
+    /**
+     * From the same port, whose resting scene matched the other reference picture in every pixel
+     * that the awning, the clock, the bar and the button leave open.
+     */
+    @Test
+    fun pierSceneDuringARestMatchesTheMockup() {
+        val expected = listOf(
+            Triple(1.3, Tackle.Hanging, "d3a33536"),
+            Triple(4.3, Tackle.Flying(.25), "dbf0bf6c"),
+            Triple(4.3, Tackle.Flying(.5), "cb3fcffb"),
+            Triple(4.3, Tackle.Bobbing, "5e801f36"),
+            Triple(4.6, Tackle.Bobbing, "205a1a8e"),
+            Triple(4.3, Tackle.Settled, "23f19507"),
+        )
+        for ((seconds, tackle, hash) in expected) {
+            assertEquals("$tackle at $seconds", hash, hash(PierArt.scene(seconds, tackle)))
+        }
+    }
+
     @Test
     fun pierSceneContinuesBeyondTheColumnWithoutMoving() {
-        val plain = PierArt.idle(PierArt.STILL_SECONDS)
-        val wide = PierArt.idle(PierArt.STILL_SECONDS, columnsLeft = 5, columnsRight = 5)
+        val plain = PierArt.scene(REFERENCE_SECONDS, Tackle.Hanging)
+        val wide = PierArt.scene(REFERENCE_SECONDS, Tackle.Hanging, columnsLeft = 5, columnsRight = 5)
         assertEquals(216, wide.width)
         for (y in 0 until plain.height) for (x in 0 until plain.width) assertEquals(plain[x, y], wide[x + 5, y])
         assertEquals("nothing is left open", wide.width * wide.height, filled(wide))

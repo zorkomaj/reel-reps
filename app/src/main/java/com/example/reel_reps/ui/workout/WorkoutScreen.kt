@@ -17,6 +17,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import com.example.reel_reps.data.db.DEFAULT_REST_SEC
 import com.example.reel_reps.ui.pixel.AwningStripe
 import com.example.reel_reps.ui.pixel.Keypad
 import com.example.reel_reps.ui.pixel.KeypadMode
+import com.example.reel_reps.ui.pixel.LocalReducedMotion
 import com.example.reel_reps.ui.pixel.PixelButton
 import com.example.reel_reps.ui.pixel.PixelHeaderButton
 import com.example.reel_reps.ui.pixel.PixelPanel
@@ -198,17 +200,31 @@ private fun WorkoutList(
 ) {
     val current = workout.exercises.getOrNull(workout.currentIndex)
     // Opened before their turn, because a machine was taken.
-    var opened by remember { mutableStateOf(emptySet<Long>()) }
+    var opened by rememberSaveable(workout.workoutId) { mutableStateOf(emptySet<Long>()) }
     val parts = listParts(workout, opened)
 
-    // Coming back in the middle of a workout, the exercise in play is what the owner needs.
+    // Coming to a workout that is under way, the exercise in play is what the owner needs. Coming back
+    // from a page opened over it, the place that was left, which the list remembers by itself.
+    var arrived by rememberSaveable(workout.workoutId) { mutableStateOf(false) }
     val startAt = remember { if (workout.currentIndex == 0) 0 else ITEMS_ABOVE_EXERCISES + workout.currentIndex }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = startAt)
     val underAwningPx = with(LocalDensity.current) { UNDER_AWNING.dp.roundToPx() }
-    LaunchedEffect(Unit) { if (startAt > 0) list.scrollToItem(startAt, -underAwningPx) }
+    val still = LocalReducedMotion.current
+    LaunchedEffect(workout.workoutId) {
+        if (!arrived && startAt > 0) list.scrollToItem(startAt, -underAwningPx)
+        arrived = true
+        vm.restStarts.collect {
+            // In a job of its own: a finger on the list stops this scroll, but not the ones after it.
+            // The tick was written on another thread, and a list scrolls on the main one.
+            launch(Dispatchers.Main) { if (still) list.scrollToItem(0) else list.animateScrollToItem(0) }
+        }
+    }
 
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = BOTTOM_PADDING.dp)) {
-        item("pier") { PierScene("Next rest", restText(current?.restSec ?: DEFAULT_REST_SEC)) }
+        item("pier") {
+            val rest by vm.rest.collectAsStateWithLifecycle()
+            PierScene(current?.restSec ?: DEFAULT_REST_SEC, rest, vm::nowMs, vm::skipRest, vm::restSeen)
+        }
         item("numbers") { WorkoutHud(workout.startedAtMs, workout.volumeKg, workout.doneSets, workout.totalSets, workout.xp) }
         items(parts, key = { it.key }) { part ->
             when (part) {
