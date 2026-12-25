@@ -14,3 +14,30 @@ private const val RANGES =
 
 internal fun jerseyCanDraw(char: Char): Boolean =
     (RANGES.indices step 2).any { char in RANGES[it]..RANGES[it + 1] }
+
+/**
+ * [text] as the fonts can draw it: "?" for each character they lack, so that nothing is hidden and
+ * nothing is drawn in another font. Only what is shown changes, never what is stored.
+ */
+internal fun jerseyText(text: String): String {
+    if (text.all { it == '\n' || jerseyCanDraw(it) }) return text
+    return buildString {
+        var i = 0
+        while (i < text.length) {
+            val code = text.codePointAt(i)
+            i += Character.charCount(code)
+            when {
+                code == '\n'.code || code <= 0xFFFF && jerseyCanDraw(code.toChar()) -> append(code.toChar())
+                Character.isWhitespace(code) || Character.isSpaceChar(code) -> append(' ')
+                !isPartOfTheOneBefore(code) -> append('?')
+            }
+        }
+    }
+}
+
+/** Joiners, accents of their own, and the skin tones of emoji. */
+private fun isPartOfTheOneBefore(code: Int): Boolean = when (Character.getType(code).toByte()) {
+    Character.FORMAT, Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.CONTROL -> true
+    Character.MODIFIER_SYMBOL -> code > 0xFFFF
+    else -> false
+}

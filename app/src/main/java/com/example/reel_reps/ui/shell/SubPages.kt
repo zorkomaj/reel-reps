@@ -1,7 +1,9 @@
 package com.example.reel_reps.ui.shell
 
+import android.content.ContentResolver
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
@@ -17,6 +19,8 @@ import com.example.reel_reps.ui.backroom.BackupScreen
 import com.example.reel_reps.ui.backroom.BackupViewModel
 import com.example.reel_reps.ui.backroom.ExportScreen
 import com.example.reel_reps.ui.backroom.ExportViewModel
+import com.example.reel_reps.ui.backroom.ImportScreen
+import com.example.reel_reps.ui.backroom.ImportViewModel
 import com.example.reel_reps.ui.exercises.ExercisePickerScreen
 import com.example.reel_reps.ui.exercises.ExercisePickerViewModel
 import com.example.reel_reps.ui.exercises.ExercisesScreen
@@ -36,9 +40,13 @@ sealed interface SubPage
 @Serializable data object BackupPage : SubPage
 @Serializable data object ExportPage : SubPage
 @Serializable data object ExercisesPage : SubPage
+@Serializable data object ImportPage : SubPage
 @Serializable data object RoutinesPage : SubPage
 @Serializable data object NewRoutinePage : SubPage
 @Serializable data class RoutinePage(val routineId: Long) : SubPage
+
+/** Picks an exercise for a title on the import page directly below. */
+@Serializable internal data object ExerciseForTitlePage : SubPage
 
 /** Picks an exercise for the routine editor directly below. */
 @Serializable internal data object AddToRoutinePage : SubPage
@@ -67,6 +75,7 @@ internal fun NavGraphBuilder.subPages(
             onAbout = { openPage(AboutPage) },
             onExport = { openPage(ExportPage) },
             onBackup = { openPage(BackupPage) },
+            onImport = { openPage(ImportPage) },
         )
     }
     composable<AboutPage> { entry -> AboutScreen(AwningStripe.Today, onBack = { leave(entry) }) }
@@ -78,6 +87,28 @@ internal fun NavGraphBuilder.subPages(
     }
     composable<ExercisesPage> { entry ->
         ExercisesScreen(pickerViewModel(container), AwningStripe.Today, onBack = { leave(entry) })
+    }
+    composable<ImportPage> { entry ->
+        ImportScreen(
+            vm = viewModel(factory = ImportViewModel.factory(container, contentResolver())),
+            stripe = AwningStripe.Today,
+            onPickExercise = { openPage(ExerciseForTitlePage) },
+            onBack = { leave(entry) },
+        )
+    }
+    composable<ExerciseForTitlePage> { entry ->
+        val import: ImportViewModel = viewModel(
+            viewModelStoreOwner = navController.below(entry),
+            factory = ImportViewModel.factory(container, contentResolver()),
+        )
+        ExercisePickerScreen(
+            vm = pickerViewModel(container),
+            title = "Pick exercise",
+            stripe = AwningStripe.Today,
+            onPicked = { if (leave(entry)) import.picked(it) },
+            onBack = { leave(entry) },
+            canCreate = false,
+        )
     }
     composable<RoutinesPage> { entry ->
         RoutinesScreen(
@@ -135,6 +166,10 @@ private fun Editor(container: AppContainer, routineId: Long?, openPage: (SubPage
         onAddExercise = { openPage(AddToRoutinePage) },
         onBack = onBack,
     )
+
+/** The application's, because a view model outlives the activity. */
+@Composable
+private fun contentResolver(): ContentResolver = LocalContext.current.applicationContext.contentResolver
 
 /** Null for the editor of a new routine. */
 private fun NavBackStackEntry.routineId(): Long? =

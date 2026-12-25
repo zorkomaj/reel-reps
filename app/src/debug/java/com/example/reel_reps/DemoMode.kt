@@ -11,6 +11,7 @@ import com.example.reel_reps.ui.shell.BackRoomPage
 import com.example.reel_reps.ui.shell.BackupPage
 import com.example.reel_reps.ui.shell.ExercisesPage
 import com.example.reel_reps.ui.shell.ExportPage
+import com.example.reel_reps.ui.shell.ImportPage
 import com.example.reel_reps.ui.shell.RoutinePage
 import com.example.reel_reps.ui.shell.RoutinesPage
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,10 @@ object DemoMode {
                         "workout-rest" -> DemoWorkouts.pushDayResting(it)
                         "workout-kinds" -> DemoWorkouts.otherKinds(it)
                         "history-edit" -> DemoWorkouts.pushDayFinished(it)
+                        "import" -> DemoImport.preview(it)
+                        "import-result" -> DemoImport.result(it)
+                        "import-working" -> DemoImport.working(it)
+                        "import-failed" -> DemoImport.failed(it)
                         "records" -> DemoRecords.sample(it)
                         "exercise-records", "history", "workout-detail" -> DemoRecords.sampleAndMixedDay(it)
                         "backup", "export" -> DemoRecords.sample(it)
@@ -72,6 +77,7 @@ object DemoMode {
                 "picker" -> ({ ExercisesPage })
                 "routines" -> ({ RoutinesPage })
                 "routine-editor" -> ({ RoutinePage(DemoRoutines.FIRST_ID) })
+                "import", "import-result", "import-working", "import-failed" -> ({ ImportPage })
                 "exercise-records" -> ({ ExerciseRecordsRoute(DemoRecords.LAT_PULLDOWN) })
                 "history" -> ({ RecordsRoute(history = true) })
                 "workout-detail" -> ({ WorkoutDetailRoute(DemoRecords.newestWorkout(it)) })

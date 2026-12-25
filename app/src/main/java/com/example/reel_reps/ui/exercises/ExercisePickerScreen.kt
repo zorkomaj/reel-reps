@@ -49,7 +49,10 @@ import kotlinx.coroutines.launch
 private val GROUP_FILTERS: List<Pair<MuscleGroup?, String>> =
     listOf(null to "All") + MuscleGroup.entries.map { it to it.label }
 
-/** The exercise library with its search. An exercise that is tapped, or newly made, is [onPicked]. */
+/**
+ * The exercise library with its search. An exercise that is tapped, or newly made, is [onPicked].
+ * Without [canCreate] nothing can be made here.
+ */
 @Composable
 fun ExercisePickerScreen(
     vm: ExercisePickerViewModel,
@@ -57,6 +60,7 @@ fun ExercisePickerScreen(
     stripe: AwningStripe,
     onPicked: (String) -> Unit,
     onBack: () -> Unit,
+    canCreate: Boolean = true,
 ) {
     val group by vm.group.collectAsStateWithLifecycle()
     val found by vm.found.collectAsStateWithLifecycle()
@@ -68,7 +72,7 @@ fun ExercisePickerScreen(
             SearchRow(vm.query)
             // With the spec's 6 the touch areas of the filters and the search field would overlap.
             FilterStrip(GROUP_FILTERS, group, vm::show, above = 12.dp)
-            found?.let { FoundList(it, onNew = { creating = true }, onPicked, Modifier.weight(1f)) }
+            found?.let { FoundList(it, onNew = { creating = true }.takeIf { canCreate }, onPicked, Modifier.weight(1f)) }
         }
     }
     if (creating) {
@@ -108,13 +112,13 @@ private fun SearchRow(query: TextFieldState) = Row(
 }
 
 @Composable
-private fun FoundList(found: FoundExercises, onNew: () -> Unit, onPicked: (String) -> Unit, modifier: Modifier) {
+private fun FoundList(found: FoundExercises, onNew: (() -> Unit)?, onPicked: (String) -> Unit, modifier: Modifier) {
     val list = rememberLazyListState()
     // A new search starts at its best answers, however far the last one was scrolled.
     LaunchedEffect(found.query, found.group) { list.scrollToItem(0) }
     LazyColumn(modifier.fillMaxWidth(), list, PaddingValues(top = 6.dp, bottom = PAGE_BOTTOM.dp)) {
-        if (found.nothing) item(key = "nothing") { NothingFound(found) }
-        item(key = "new") {
+        if (found.nothing) item(key = "nothing") { NothingFound(found, canCreate = onNew != null) }
+        if (onNew != null) item(key = "new") {
             PixelButton(
                 "+ New exercise",
                 onNew,
@@ -146,12 +150,12 @@ private fun LazyListScope.section(title: String?, exercises: List<ExerciseChoice
 }
 
 @Composable
-private fun NothingFound(found: FoundExercises) =
+private fun NothingFound(found: FoundExercises, canCreate: Boolean) =
     PixelPanel(Modifier.artColumn().padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 28.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             val where = found.group?.let { " in ${it.label}" }.orEmpty()
             val what = if (found.query.isEmpty()) "No exercises" else "Nothing called \"${found.query}\""
             PixelText("$what$where.", PixelType.s)
-            PixelText("You can add it yourself.", PixelType.s.copy(color = Pal.brown))
+            if (canCreate) PixelText("You can add it yourself.", PixelType.s.copy(color = Pal.brown))
         }
     }

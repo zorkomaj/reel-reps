@@ -1,6 +1,7 @@
 package com.example.reel_reps
 
 import android.content.Context
+import android.util.Log
 import androidx.room.Room
 import com.example.reel_reps.core.library.LibraryJson
 import com.example.reel_reps.data.BackupJobs
@@ -8,6 +9,7 @@ import com.example.reel_reps.data.BackupManager
 import com.example.reel_reps.data.Documents
 import com.example.reel_reps.data.ExerciseRepository
 import com.example.reel_reps.data.ExportJobs
+import com.example.reel_reps.data.HevyImportSession
 import com.example.reel_reps.data.HevyImporter
 import com.example.reel_reps.data.LibrarySeeder
 import com.example.reel_reps.data.MeasurementRepository
@@ -63,6 +65,9 @@ open class AppContainer(
     }
 
     val hevyImporter by lazy { HevyImporter(database, workoutWrites) { hevyAliases } }
+    val hevyImport by lazy {
+        HevyImportSession(applicationScope, hevyImporter::preview, hevyImporter::import) { Log.e("ReelReps", "Could not import", it) }
+    }
     val backupManager by lazy { BackupManager(database, workoutWrites, System::currentTimeMillis) }
     val workoutExporter by lazy { WorkoutExporter(workouts) { hevyAliases } }
 

@@ -67,7 +67,7 @@ fun NewExerciseDialog(
 
 /** All [options] at once, as filter buttons of equal width in rows a finger's width apart. */
 @Composable
-private fun <T> Choices(options: List<T>, perRow: Int, selected: T?, label: (T) -> String, onSelect: (T) -> Unit) =
+internal fun <T> Choices(options: List<T>, perRow: Int, selected: T?, label: (T) -> String, onSelect: (T) -> Unit) =
     Column(Modifier.selectableGroup().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
         for (row in options.chunked(perRow)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

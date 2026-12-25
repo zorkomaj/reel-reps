@@ -368,6 +368,10 @@ class DemoModeTest {
             "picker" to "Exercises",
             "routines" to "Routines",
             "routine-editor" to "Edit routine",
+            "import" to "Which exercises are these?",
+            "import-working" to "Import from Hevy",
+            "import-failed" to "In this file",
+            "import-result" to "Import done",
         )
         for ((demo, title) in expected) {
             launch(demo).use { scenario ->
