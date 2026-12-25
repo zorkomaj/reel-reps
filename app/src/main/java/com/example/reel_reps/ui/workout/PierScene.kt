@@ -70,7 +70,8 @@ private const val OVER_SHOWN_MS = 4_000L
 /**
  * The sea across the window, with a clock over it: UI spec 3.2, and 3.3 during a [rest]. Its first 20
  * units lie under the awning. [restSec] is how long the next rest will be. [onOverSeen] is called
- * once the end of a rest has been on the screen for a while.
+ * once the end of a rest has been on the screen for a while, [onClockSetBack] when the time is before
+ * the beginning of the rest.
  */
 @Composable
 fun PierScene(
@@ -79,9 +80,10 @@ fun PierScene(
     clock: () -> Long,
     onReelIn: () -> Unit,
     onOverSeen: (RestState) -> Unit,
+    onClockSetBack: () -> Unit,
 ) {
     val metrics = LocalPixelMetrics.current
-    val moment by sceneMoment(rest, clock)
+    val moment by sceneMoment(rest, clock, onClockSetBack)
     val phase = rest?.phase(moment.nowMs)
     val tackle = when (phase) {
         null -> Tackle.Hanging
@@ -128,7 +130,8 @@ private data class Moment(val artSeconds: Double, val nowMs: Long)
  * as the mockup's does from the loading of its page, so that it does not jump when it scrolls back in.
  */
 @Composable
-private fun sceneMoment(rest: RestState?, clock: () -> Long): State<Moment> {
+private fun sceneMoment(rest: RestState?, clock: () -> Long, onClockSetBack: () -> Unit): State<Moment> {
+    val setBack by rememberUpdatedState(onClockSetBack)
     val still = LocalReducedMotion.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     fun moment() = Moment(
@@ -139,6 +142,7 @@ private fun sceneMoment(rest: RestState?, clock: () -> Long): State<Moment> {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             do {
                 value = moment()
+                if (rest?.hasBegun(value.nowMs) == false) setBack()
                 delay(FRAME_MS)
             } while (rest != null || !still)
         }

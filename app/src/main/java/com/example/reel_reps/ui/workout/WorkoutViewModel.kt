@@ -143,7 +143,8 @@ class WorkoutViewModel(
     /**
      * Removes a set, or with [Confirmed.Exercise] the exercise it is the last set of. Decided when its
      * turn comes, by what the database holds then: a tick made just before counts, and nothing that
-     * needs a question goes unless [confirmed] is the answer to that very question.
+     * needs a question goes unless [confirmed] is the answer to that very question. Ends the rest
+     * that the set's tick started.
      */
     suspend fun removeSet(setId: Long, confirmed: Confirmed? = null): Removal = writes.addAndAwait {
         val exercise = inProgress()?.exercises?.find { item -> item.sets.any { it.id == setId } }
@@ -162,10 +163,12 @@ class WorkoutViewModel(
             }
             needed is Confirmed.Exercise -> {
                 workouts.removeExercise(exercise.entry.id)
+                restTimer.cancelAfter(setId)
                 Removal.Removed
             }
             else -> {
                 workouts.removeSet(setId)
+                restTimer.cancelAfter(setId)
                 Removal.Removed
             }
         }
@@ -178,6 +181,9 @@ class WorkoutViewModel(
     fun nowMs(): Long = clock()
 
     fun skipRest() = restTimer.skip()
+
+    /** The screen has seen a time before the rest began. */
+    fun clockSetBack() = restTimer.clockSetBack()
 
     /** The screen has shown for a while that [rest] is over. */
     fun restSeen(rest: RestState) = restTimer.seen(rest)

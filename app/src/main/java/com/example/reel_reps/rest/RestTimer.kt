@@ -69,6 +69,12 @@ class RestTimer(
     /** The owner does not want to wait any longer. */
     fun skip() = writes.add { cancel() }
 
+    /**
+     * Ends a rest that has not begun: it would last too long, and its alarm would come as late. Decided
+     * by the time when its turn comes, so that a rest begun meanwhile goes on.
+     */
+    fun clockSetBack() = writes.add { if (_state.value?.hasBegun(clock()) == false) cancel() }
+
     /** The app has shown that [rest] is over. The notification about it stays until it is tapped. */
     fun seen(rest: RestState) = writes.add { if (_state.value == rest) forget() }
 
@@ -99,8 +105,9 @@ class RestTimer(
 
     /**
      * Brings back the rest that was stored. The system drops the alarm and the notification of an app
-     * that was stopped by force, so both are set again. A rest that does not belong to the workout in
-     * progress is what is left if its finish was cut short. One that has not begun would last too long.
+     * that was stopped by force, so both are set again. A rest without its done set in the workout in
+     * progress is what is left if a finish, an un-tick or a removal was cut short. One that has not
+     * begun would last too long.
      */
     private suspend fun restore() {
         val stored = meta.get(REST_KEY) ?: return
@@ -110,7 +117,10 @@ class RestTimer(
             null
         }
         val exercises = db.workoutDao().observeInProgress().first()?.exercises.orEmpty()
-        val belongs = exercises.any { it.entry.id == rest?.workoutExerciseId }
+        val belongs = exercises.any { exercise ->
+            exercise.entry.id == rest?.workoutExerciseId &&
+                exercise.sets.any { it.id == rest.setId && it.doneAtMs != null }
+        }
         if (rest == null || !belongs || !rest.hasBegun(clock())) return cancel()
         _state.value = rest
         if (!rest.isOver(clock())) announce(rest)

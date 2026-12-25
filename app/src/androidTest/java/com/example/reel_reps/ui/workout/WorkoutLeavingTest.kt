@@ -457,6 +457,23 @@ class WorkoutLeavingTest {
         assertEquals(null, alarms.atMs)
     }
 
+    /** The alarm waits for the phone's clock, so it would come an hour late. */
+    @Test
+    fun aClockSetBackEndsTheRestOnTheScreen() {
+        setRestSec(90)
+        show()
+        compose.onNode(tick("1")).performClick()
+        waitFor(hasText("Reel in"))
+        letPass(10_000)
+        compose.onNodeWithText("1:20").assertExists()
+        now -= 3_600_000
+        waitFor(hasText("Next rest"))
+        button("Reel in").assertDoesNotExist()
+        assertEquals(null, alarms.atMs)
+        assertEquals(null, notifier.countdown)
+        compose.onNode(tick("1")).assertIsOn()
+    }
+
     @Test
     fun theClockKeepsItsWidthWhateverItSays() {
         setRestSec(90)

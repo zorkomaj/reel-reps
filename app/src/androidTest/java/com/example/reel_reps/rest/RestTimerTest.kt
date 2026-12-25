@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,10 +47,11 @@ class RestTimerTest {
     private val viewModels = mutableListOf<WorkoutViewModel>()
     private var workoutId = 0L
 
-    /** Two exercises of the workout in progress, and the first set of the first one. */
+    /** Two exercises of the workout in progress, and the first set of each. */
     private var first = 0L
     private var second = 0L
     private var setId = 0L
+    private var secondSetId = 0L
 
     @Volatile
     private var now = NOW
@@ -72,7 +74,8 @@ class RestTimerTest {
         first = workouts.addExercise(workoutId, bench, NOW)
         second = workouts.addExercise(workoutId, bench, NOW)
         setId = workouts.setsOf(workoutId, first).first().id
-        workouts.updateSet(setId, 45.0, 10, null)
+        secondSetId = workouts.setsOf(workoutId, second).first().id
+        for (id in listOf(setId, secondSetId)) workouts.updateSet(id, 45.0, 10, null)
     }
 
     /** As with a full disk. */
@@ -107,8 +110,13 @@ class RestTimerTest {
         return timer()
     }
 
-    private suspend fun RestTimer.started(totalSec: Int = 90, id: Long = first) =
-        writes.addAndAwait { start(totalSec, id, setId) }
+    /** Like the tick of the first set of the exercise [id], unless not [ticked]. */
+    private suspend fun RestTimer.started(totalSec: Int = 90, id: Long = first, ticked: Boolean = true) =
+        writes.addAndAwait {
+            val set = if (id == first) setId else secondSetId
+            if (ticked) workouts.setDone(set, now)
+            start(totalSec, id, set)
+        }
 
     @Test
     fun startStoresEndTime() = runTest {
@@ -198,7 +206,7 @@ class RestTimerTest {
         timer.started(id = second)
         timer.seen(old)
         settle()
-        assertEquals(RestState(NOW + 180_000, 90, second, setId), timer.state.value)
+        assertEquals(RestState(NOW + 180_000, 90, second, secondSetId), timer.state.value)
         assertEquals(NOW + 180_000, alarms.atMs)
     }
 
@@ -229,7 +237,7 @@ class RestTimerTest {
         timer.started()
         now = NOW + 20_000
         timer.started(totalSec = 60, id = second)
-        assertEquals(RestState(NOW + 80_000, 60, second, setId), timer.state.value)
+        assertEquals(RestState(NOW + 80_000, 60, second, secondSetId), timer.state.value)
         assertEquals(NOW + 80_000, alarms.atMs)
         assertEquals(NOW + 80_000 to 60_000L, notifier.countdown)
         assertEquals(timer.state.value, restarted().state.value)
@@ -361,6 +369,31 @@ class RestTimerTest {
         assertNothingLeft(restarted())
     }
 
+    /** The process died between the two writes of an un-tick, or of a removal. */
+    @Test
+    fun aRestWhoseSetIsNotDoneAnyMoreIsNotBroughtBack() = runTest {
+        timer().started()
+        workouts.setDone(setId, null)
+        assertNothingLeft(restarted())
+        timer().started()
+        workouts.removeSet(setId)
+        assertNothingLeft(restarted())
+    }
+
+    /** What a restored backup does: from another thread, and the rows of the rest are gone. */
+    @Test
+    fun skippingIsSafeAfterEveryRowWasReplaced() = runTest {
+        val timer = timer()
+        timer.started()
+        db.workoutDao().deleteAll()
+        startWorkout()
+        withContext(Dispatchers.IO) { timer.skip() }
+        settle()
+        assertNothingLeft(timer)
+        timer.started()
+        assertEquals(RestState(NOW + 90_000, 90, first, setId), timer.state.value)
+    }
+
     @Test
     fun aRowThatCannotBeDeletedDoesNotKeepTheRest() = runTest {
         val timer = timer()
@@ -385,7 +418,7 @@ class RestTimerTest {
         for (finish in listOf(true, false)) {
             val timer = timer()
             val viewModel = viewModel(timer)
-            if (finish) viewModel.tick(setId) else timer.started()
+            if (finish) viewModel.tick(setId) else timer.started(ticked = false)
             settle()
             assertNotNull(timer.state.value)
             failEveryDelete()

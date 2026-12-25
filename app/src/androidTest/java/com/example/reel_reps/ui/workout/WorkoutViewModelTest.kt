@@ -823,8 +823,55 @@ class WorkoutViewModelTest {
         allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.untick(sets[0]) })
         assertNull(storedSet(sets[0])?.doneAtMs)
         assertNoRest(viewModel)
-        allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.untick(sets[0]) }, { viewModel.tick(sets[0]) })
-        assertEquals(NOW + 90_000, viewModel.rest.value?.endsAtMs)
+        val tickLater: suspend () -> Unit = {
+            now = NOW + 5_000
+            viewModel.tick(sets[0])
+        }
+        allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.untick(sets[0]) }, tickLater)
+        assertEquals("the second rest", NOW + 95_000, viewModel.rest.value?.endsAtMs)
+    }
+
+    @Test
+    fun removingTheSetThatStartedTheRestEndsIt() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) })
+        assertEquals(Removal.AskAboutLoggedSet, viewModel.removeSet(sets[0]))
+        assertNotNull("only asked", viewModel.rest.value)
+        assertEquals(Removal.Removed, viewModel.removeSet(sets[0], Confirmed.LoggedSet))
+        assertNoRest(viewModel)
+        assertNull(db.metaDao().get("rest"))
+    }
+
+    @Test
+    fun removingItsExerciseEndsTheRest() = runTest {
+        val (viewModel, sets) = readyToTick()
+        for (id in sets.drop(1)) viewModel.removeSet(id)
+        allAtOnce({ viewModel.tick(sets[0]) })
+        assertNotNull(viewModel.rest.value)
+        assertEquals(Removal.Removed, viewModel.removeSet(sets[0], Confirmed.Exercise(1)))
+        assertNoRest(viewModel)
+        assertNull(db.metaDao().get("rest"))
+    }
+
+    @Test
+    fun removingAnotherSetLeavesTheRest() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.tick(sets[1]) })
+        val rest = viewModel.rest.value
+        assertEquals(sets[1], rest?.setId)
+        assertEquals(Removal.Removed, viewModel.removeSet(sets[0], Confirmed.LoggedSet))
+        assertEquals(Removal.Removed, viewModel.removeSet(sets[2]))
+        assertEquals(rest, viewModel.rest.value)
+        assertEquals(NOW + 90_000, alarms.atMs)
+        assertNotNull(notifier.countdown)
+    }
+
+    @Test
+    fun removingRightAfterTheTickLeavesNoRest() = runTest {
+        val (viewModel, sets) = readyToTick()
+        allAtOnce({ viewModel.tick(sets[0]) }, { viewModel.removeSet(sets[0], Confirmed.LoggedSet) })
+        assertNull(storedSet(sets[0]))
+        assertNoRest(viewModel)
     }
 
     @Test

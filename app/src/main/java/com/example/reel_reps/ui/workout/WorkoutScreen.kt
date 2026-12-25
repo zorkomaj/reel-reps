@@ -225,7 +225,14 @@ private fun WorkoutList(
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = BOTTOM_PADDING.dp)) {
         item("pier") {
             val rest by vm.rest.collectAsStateWithLifecycle()
-            PierScene(current?.restSec ?: DEFAULT_REST_SEC, rest, vm::nowMs, vm::skipRest, vm::restSeen)
+            PierScene(
+                restSec = current?.restSec ?: DEFAULT_REST_SEC,
+                rest = rest,
+                clock = vm::nowMs,
+                onReelIn = vm::skipRest,
+                onOverSeen = vm::restSeen,
+                onClockSetBack = vm::clockSetBack,
+            )
         }
         item("numbers") { WorkoutHud(workout.startedAtMs, workout.volumeKg, workout.doneSets, workout.totalSets, workout.xp) }
         items(parts, key = { it.key }) { part ->
