@@ -44,9 +44,8 @@ private const val REST_SHIFT = -2
 /** How far a pressed button moves down from its place at rest. Its bottom edge stays where it is. */
 internal const val PRESS_DEPTH = 4
 
-/** On the mist of a disabled button: 5.8:1 for its label, 3.4:1 for the body of a drawing. */
+/** On the mist of a disabled button: 5.8:1. */
 internal val DisabledText = Pal.dusk
-internal val DisabledIcon = Pal.slate
 
 /** [sidePadding] may be made smaller where a long label must fit a button of fixed width. */
 @Composable

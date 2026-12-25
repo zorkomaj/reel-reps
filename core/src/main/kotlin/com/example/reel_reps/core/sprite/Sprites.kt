@@ -27,12 +27,10 @@ object Sprites {
         fun draw(length: Int, look: SpriteLook): Sprite
     }
 
-    /** A form without art yet is drawn as a seabass. */
     private fun artist(spec: SpriteSpec): Artist {
         val art = SoftForms.art[spec.form] ?: ShelledForms.art[spec.form] ?: OddForms.art[spec.form] ?: InventedForms.art[spec.form]
         if (art != null) return TemplateArtist(art, spec)
-        val recipe = MockupForms.recipes[spec.form] ?: MoreFishForms.recipes[spec.form]
-            ?: MockupForms.recipes.getValue(SpriteForm.seabass)
+        val recipe = MockupForms.recipes[spec.form] ?: MoreFishForms.recipes.getValue(spec.form)
         return FishArtist(recipe.with(spec))
     }
 

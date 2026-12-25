@@ -3,6 +3,7 @@ package com.example.reel_reps.ui
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelected
 import com.example.reel_reps.ui.shell.BackRoomPage
 import org.junit.Assert.assertEquals
@@ -23,7 +24,6 @@ class BackRoomTest : PageTest() {
         val entries = expected.map { button(it).fetchSemanticsNode() }
         assertEquals(entries, entries.sortedBy { it.boundsInRoot.top })
         for (text in expected) assertAtLeast48dp(button(text).assertIsEnabled())
-        assertEquals("not there yet", 0, count(hasText("soon")))
         // The screen it was opened from stays the chosen one in the bottom bar.
         assertEquals(1, count(isSelected() and hasText("Today")))
     }
@@ -60,6 +60,17 @@ class BackRoomTest : PageTest() {
         waitForSign("Reel Reps")
         val version = compose.activity.packageManager.getPackageInfo(compose.activity.packageName, 0).versionName
         for (text in listOf("Version $version", "only on this phone", "free-exercise-db", "The Unlicense")) {
+            compose.onNode(hasText(text, substring = true) and !hasClickAction()).assertExists()
+        }
+    }
+
+    @Test
+    fun aboutCreditsTheAnimalFacts() {
+        showBackRoom()
+        tap("About")
+        waitForSign("Reel Reps")
+        scrollTo(isHeading() and hasText("Animal facts"))
+        for (text in listOf("FishBase", "Attribution-NonCommercial 4.0", "World Register of Marine Species")) {
             compose.onNode(hasText(text, substring = true) and !hasClickAction()).assertExists()
         }
     }

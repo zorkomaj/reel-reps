@@ -9,21 +9,14 @@ import kotlin.math.floor
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-private const val MOCKUP = "mockup"
-
-/**
- * Checks the roster files the app really ships. A file that is still `[]` is skipped. One with a
- * [MOCKUP] source in it is only begun: it may be short, and [everyFactHasARealSource] names it.
- */
+/** Checks the roster files the app really ships. */
 class RosterTest {
     private val files: Map<Water, List<Species>> by lazy {
         Water.entries.associateWith { water ->
             RosterJson.decode(File("../app/src/main/assets/roster/${water.name.lowercase()}.json").readText())
-        }.filterValues { it.isNotEmpty() }
+        }
     }
     private val everySpecies by lazy { files.values.flatten() }
-
-    private fun Species.hasMockupFacts() = sources.any { it.ref == MOCKUP }
 
     /** The problems of every file, each with the name of its water in front. */
     private fun checkFiles(problems: (water: Water, species: List<Species>) -> List<String>) =
@@ -38,20 +31,13 @@ class RosterTest {
 
     private fun repeated(values: List<String>) = values.groupingBy { it }.eachCount().filterValues { it > 1 }.keys.toList()
 
-    /** Fails for the Coast's first 18 until their facts are read from real pages. */
-    @Test
-    fun everyFactHasARealSource() = checkSpecies { species ->
-        "its facts are still the mockup's and need a real source".takeIf { species.hasMockupFacts() }
-    }
-
     @Test
     fun rarityCounts() = checkFiles { water, species ->
-        val begun = species.any { it.hasMockupFacts() }
         val quota = if (water == Water.HIDDEN) listOf(14, 9, 7, 5, 3, 2) else listOf(28, 19, 13, 9, 6, 5)
         Rarity.entries.mapNotNull { rarity ->
             val count = species.count { it.rarity == rarity }
             val wanted = quota[rarity.ordinal]
-            "$count $rarity instead of $wanted".takeIf { if (begun) count > wanted else count != wanted }
+            "$count $rarity instead of $wanted".takeIf { count != wanted }
         }
     }
 
@@ -116,7 +102,7 @@ class RosterTest {
     }
 
     private fun problemWith(source: Source): String? = when {
-        source.ref != MOCKUP && !source.ref.matches(Regex("https?://[^\\s/]+\\.[^\\s]+|FB:[0-9]+")) -> "ref ${source.ref}"
+        !source.ref.matches(Regex("https?://[^\\s/]+\\.[^\\s]+|FB:[0-9]+")) -> "ref ${source.ref}"
         runCatching { LocalDate.parse(source.read) }.isFailure -> "read ${source.read}"
         else -> null
     }

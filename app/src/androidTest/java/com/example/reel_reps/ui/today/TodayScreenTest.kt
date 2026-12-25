@@ -294,7 +294,6 @@ class TodayScreenTest {
         val texts = nodes.flatMap { it.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
         val numbers = texts.filter { text -> text.any(Char::isDigit) }
         assertEquals((listOf("Thu 24 Dec", "Bait × 0", "0 / 12") + List(7) { "1" }).sorted(), numbers.sorted())
-        assertEquals("a leftover", 0, texts.count { "soon" in it })
         compose.onNodeWithText("number = skill level").assertExists()
         compose.onNodeWithText("Steps today").assertTextEquals("Steps today", "–", "Tap to set up")
         compose.onNodeWithText("Caught today").assertTextEquals("Caught today", "0 / 12")

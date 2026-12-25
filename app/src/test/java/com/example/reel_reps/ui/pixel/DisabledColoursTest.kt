@@ -16,7 +16,5 @@ class DisabledColoursTest {
     fun aDisabledButtonCanStillBeRead() {
         val text = contrast(DisabledText, Pal.mist)
         assertTrue("text $text", text >= 4.5)
-        val icon = contrast(DisabledIcon, Pal.mist)
-        assertTrue("icon $icon", icon >= 3.0)
     }
 }

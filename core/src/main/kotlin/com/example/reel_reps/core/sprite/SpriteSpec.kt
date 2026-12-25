@@ -212,7 +212,7 @@ data class Recipe(
     val shiny: Colours? = null,
 )
 
-/** Every shape there is. One without art yet is drawn as a seabass. */
+/** Every shape there is. */
 @Suppress("EnumEntryName")
 @Serializable
 enum class SpriteForm {

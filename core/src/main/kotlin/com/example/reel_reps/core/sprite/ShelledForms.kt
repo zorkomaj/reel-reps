@@ -90,8 +90,6 @@ private fun thick(vararg xyr: Number) = xyr.toList().chunked(3) { (x, y, r) -> D
 private fun spine(vararg xyrd: Number) =
     xyrd.toList().chunked(4) { (x, y, r, d) -> Dot(x.toDouble(), y.toDouble(), r.toDouble(), d.toDouble()) }
 
-/** The same points on the other side of the line at [y]. */
-private fun List<Dot>.flipped(y: Double) = map { Dot(it.x, 2 * y - it.y, it.d, it.r) }
 private fun List<Dot>.moved(dx: Double, dy: Double) = map { Dot(it.x + dx, it.y + dy, it.r, it.d) }
 
 /** A curve through the points. */

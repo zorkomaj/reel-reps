@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.reel_reps.ui.pixel.AwningStripe
 import com.example.reel_reps.ui.pixel.ButtonBox
-import com.example.reel_reps.ui.pixel.DisabledIcon
 import com.example.reel_reps.ui.pixel.Icon
 import com.example.reel_reps.ui.pixel.PixelIcons
 import com.example.reel_reps.ui.pixel.PixelSprite
@@ -23,10 +22,9 @@ import com.example.reel_reps.ui.pixel.PixelType
 import com.example.reel_reps.ui.pixel.artColumn
 import com.example.reel_reps.ui.shell.SubPageList
 
-/** One entry. Without [onOpen] it is drawn disabled and does nothing. */
-private data class Entry(val icon: Icon, val text: String, val onOpen: (() -> Unit)?)
+private data class Entry(val icon: Icon, val text: String, val onOpen: () -> Unit)
 
-/** Everything behind the counter. What a later stage brings is null until then. */
+/** Everything behind the counter. */
 @Composable
 fun BackRoomScreen(
     stripe: AwningStripe,
@@ -34,10 +32,10 @@ fun BackRoomScreen(
     onRoutines: () -> Unit,
     onExercises: () -> Unit,
     onAbout: () -> Unit,
-    onMeasurements: (() -> Unit)? = null,
-    onImport: (() -> Unit)? = null,
-    onExport: (() -> Unit)? = null,
-    onBackup: (() -> Unit)? = null,
+    onMeasurements: () -> Unit,
+    onImport: () -> Unit,
+    onExport: () -> Unit,
+    onBackup: () -> Unit,
 ) {
     val entries = listOf(
         Entry(Icon.blank, "Routines", onRoutines),
@@ -54,12 +52,10 @@ fun BackRoomScreen(
 }
 
 @Composable
-private fun EntryButton(entry: Entry) {
-    val enabled = entry.onOpen != null
+private fun EntryButton(entry: Entry) =
     ButtonBox(
-        onClick = entry.onOpen ?: {},
+        onClick = entry.onOpen,
         modifier = Modifier.artColumn().padding(horizontal = 16.dp).defaultMinSize(minHeight = 56.dp),
-        enabled = enabled,
     ) { color ->
         Row(
             Modifier.fillMaxWidth(),
@@ -67,11 +63,8 @@ private fun EntryButton(entry: Entry) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
-                val icon = if (enabled) PixelIcons.icon(entry.icon) else PixelIcons.icon(entry.icon, mono = DisabledIcon, line = color)
-                PixelSprite(icon, scale = 2)
+                PixelSprite(PixelIcons.icon(entry.icon), scale = 2)
             }
             PixelText(entry.text, PixelType.m.copy(color = color), Modifier.weight(1f), maxLines = 1)
-            if (!enabled) PixelText("soon", PixelType.s.copy(color = color), maxLines = 1)
         }
     }
-}

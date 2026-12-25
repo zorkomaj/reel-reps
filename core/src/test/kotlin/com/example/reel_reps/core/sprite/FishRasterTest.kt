@@ -119,10 +119,10 @@ class FishRasterTest {
     }
 
     @Test
-    fun aFormWithoutArtIsASeabass() {
+    fun everyFormHasArt() {
         val done = MockupForms.recipes.keys + MoreFishForms.recipes.keys +
             SoftForms.art.keys + ShelledForms.art.keys + OddForms.art.keys + InventedForms.art.keys
-        for (form in SpriteForm.entries - done) assertSame(draw(SpriteForm.seabass, 40), draw(form, 40))
+        assertEquals(SpriteForm.entries.toSet(), done)
     }
 
     @Test

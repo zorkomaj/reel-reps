@@ -1,0 +1,53 @@
+Reel Reps: where its data comes from
+
+
+Animal facts (app/src/main/assets/roster)
+
+Every real animal lists its own sources, page by page, in the roster files.
+The animals of the hidden water are invented and have none.
+
+Most names, sizes and habitats of the fish come from FishBase (www.fishbase.org),
+edited by R. Froese and D. Pauly.
+Its data is licensed under Creative Commons Attribution-NonCommercial 4.0
+(creativecommons.org/licenses/by-nc/4.0) and is used here without any commercial
+purpose.
+Some sizes are rounded or estimated from it. The descriptions and the drawings were
+made for this app.
+
+Facts on the others, and some on fish, come from:
+
+- Animal Diversity Web, University of Michigan
+- World Register of Marine Species (WoRMS)
+- Food and Agriculture Organization of the United Nations (FAO)
+- NEMESIS, Smithsonian Environmental Research Center
+- Wikidata
+- Monterey Bay Aquarium Research Institute (MBARI)
+- Naturalis Biodiversity Center
+- Scripps Institution of Oceanography
+- Lucidcentral, Australian Freshwater Molluscs
+- Marine Life Information Network (MarLIN)
+- Western Australian Museum
+- Aquarium of the Pacific
+- Australian Antarctic Program
+- Florida Museum of Natural History
+- Habitas, MolluscIreland
+- Monterey Bay Aquarium
+- National Museum of Natural Science, Taiwan
+- Natural History Museum, London
+- NOAA Fisheries
+- Queensland Museum
+- University of Florida, IFAS Extension
+- University of Nebraska-Lincoln
+- University of Texas Marine Science Institute
+- University of Western Australia
+- Woods Hole Oceanographic Institution
+
+
+Exercise library (app/src/main/assets/exercises.json)
+
+From free-exercise-db by yuhonas on GitHub
+(https://github.com/yuhonas/free-exercise-db), a re-worked version of
+wrkout/exercises.json (https://github.com/wrkout/exercises.json), with some
+exercises added for this app. The exercise data is in the public domain under
+The Unlicense (https://unlicense.org). Its pictures are not used. The full text
+of the licence is in tools/exercise-source/README.md.
