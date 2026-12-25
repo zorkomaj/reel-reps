@@ -99,12 +99,20 @@ fun RemoveLoggedSetDialog(onRemove: () -> Unit, onDismiss: () -> Unit) = PixelDi
 
 /** Asked instead when the set is the exercise's last one. */
 @Composable
-fun RemoveExerciseDialog(name: String, onRemove: () -> Unit, onDismiss: () -> Unit) = PixelDialog(
+fun RemoveExerciseDialog(name: String, loggedSets: Int, onRemove: () -> Unit, onDismiss: () -> Unit) = PixelDialog(
     title = "Remove exercise?",
-    message = "Remove $name from this workout?",
+    message = removeExerciseText(name, loggedSets),
     confirmText = "Remove",
     onConfirm = onRemove,
     dismissText = "Keep",
+    onDismiss = onDismiss,
+)
+
+@Composable
+fun NotSavedDialog(onDismiss: () -> Unit) = PixelMenu(
+    title = "Could not save. Try again.",
+    options = emptyList(),
+    dismissText = "OK",
     onDismiss = onDismiss,
 )
 

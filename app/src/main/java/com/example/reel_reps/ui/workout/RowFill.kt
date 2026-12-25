@@ -30,8 +30,8 @@ internal fun Modifier.rowFill(done: Boolean): Modifier {
     var settled by remember { mutableStateOf(done) }
     var fraction by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(done) {
+        if (!done) fraction = 0f // for the next tick, whose first frame comes before this effect
         if (done && !settled) {
-            fraction = 0f
             val startMs = withFrameMillis { it }
             while (fraction < 1f) fraction = rowFillFraction(withFrameMillis { it } - startMs)
         }

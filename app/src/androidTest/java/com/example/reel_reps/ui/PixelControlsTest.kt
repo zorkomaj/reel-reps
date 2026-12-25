@@ -105,6 +105,35 @@ class PixelControlsTest {
         compose.runOnIdle { assertEquals(1 to 2, confirmed to dismissed) }
     }
 
+    /** So that the second tap of a double tap cannot answer a question that has just come up. */
+    @Test
+    fun aQuestionTakesNoTapInItsFirstMoments() {
+        open = true
+        showDialogOverButton()
+        val spots = listOf("Discard", "Keep").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.center }
+        open = false
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        open = true
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        for (spot in spots) tap(spot)
+        compose.mainClock.advanceTimeBy(200)
+        for (spot in spots) tap(spot)
+        // A finger that is still down when the time is over does not count either.
+        compose.onNode(isRoot()).performTouchInput { down(spots[0]) }
+        compose.mainClock.advanceTimeBy(200)
+        compose.onNode(isRoot()).performTouchInput { up() }
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(Triple(0, 0, 0), Triple(confirmed, dismissed, behind))
+        for (spot in spots) tap(spot)
+        assertEquals(Triple(1, 1, 0), Triple(confirmed, dismissed, behind))
+    }
+
+    private fun tap(spot: Offset) {
+        compose.onNode(isRoot()).performTouchInput { click(spot) }
+        compose.mainClock.advanceTimeByFrame()
+    }
+
     @Test
     fun closingADialogGivesTheScreenBack() {
         open = true

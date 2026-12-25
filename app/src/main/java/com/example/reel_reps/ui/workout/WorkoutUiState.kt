@@ -68,6 +68,28 @@ data class WorkoutUiState(
     val askValueSetId: Long? = null,
 )
 
+/** What the owner was asked, and said yes to, before a set is removed. */
+sealed interface Confirmed {
+    data object LoggedSet : Confirmed
+
+    /** The exercise of the set, which is its last one. [loggedSets] is how many the question said would go too. */
+    data class Exercise(val loggedSets: Int) : Confirmed
+}
+
+enum class Removal {
+    /** The set is gone, or was already. */
+    Removed,
+
+    /** Nothing was removed: [Confirmed.LoggedSet] is needed. */
+    AskAboutLoggedSet,
+
+    /** Nothing was removed: [Confirmed.Exercise] is needed. */
+    AskAboutExercise,
+
+    /** Nothing was removed, because what was confirmed is not so any more. It may be tried without. */
+    Changed,
+}
+
 sealed interface FinishResult {
     /** [doneSets] leaves warm-ups out, so it is 0 when nothing else was ticked. */
     data class Finished(val doneSets: Int) : FinishResult

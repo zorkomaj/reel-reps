@@ -71,6 +71,18 @@ class WorkoutTextTest {
         assertEquals("3 sets are not ticked and will be dropped.", untickedText(3))
     }
 
+    @Test
+    fun removingAnExerciseNamesTheLoggedSetsThatGoWithIt() {
+        assertEquals("Remove Bench from this workout?", removeExerciseText("Bench", 0))
+        assertEquals("Remove Bench and its logged set?", removeExerciseText("Bench", 1))
+        assertEquals("Remove Bench and its 2 logged sets?", removeExerciseText("Bench", 2))
+    }
+
+    @Test
+    fun anUpNextRowIsSpokenInFull() {
+        assertEquals("Open Bench, 2 sets", openText(block(lastBest = null, "1", "2")))
+    }
+
     private fun block(lastBest: LastBest?, vararg labels: String) = ExerciseBlock(
         workoutExerciseId = 1,
         exerciseId = "bench",

@@ -53,7 +53,7 @@ fun UpNext(blocks: List<ExerciseBlock>, onOpen: (ExerciseBlock) -> Unit) = Colum
 private fun UpNextRow(block: ExerciseBlock, onOpen: () -> Unit) = Column(
     Modifier
         .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onOpen)
-        .semantics { contentDescription = "Open ${block.name}" }
+        .semantics { contentDescription = openText(block) }
         .padding(horizontal = 12.dp),
 ) {
     Row(

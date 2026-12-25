@@ -113,10 +113,35 @@ class WorkoutViewModel(
         workouts.swapExercise(workoutExerciseId, exerciseId, it.workout.startedAtMs)
     }
 
-    fun removeSet(setId: Long) = writeToSet(setId) { _, _ -> workouts.removeSet(setId) }
-
-    fun removeExercise(workoutExerciseId: Long) = writeToExercise(workoutExerciseId) {
-        workouts.removeExercise(workoutExerciseId)
+    /**
+     * Removes a set, or with [Confirmed.Exercise] the exercise it is the last set of. Decided when its
+     * turn comes, by what the database holds then: a tick made just before counts, and nothing that
+     * needs a question goes unless [confirmed] is the answer to that very question.
+     */
+    suspend fun removeSet(setId: Long, confirmed: Confirmed? = null): Removal = writes.addAndAwait {
+        val exercise = inProgress()?.exercises?.find { item -> item.sets.any { it.id == setId } }
+            ?: return@addAndAwait Removal.Removed
+        val loggedSets = exercise.sets.count { it.doneAtMs != null }
+        val needed = when {
+            exercise.sets.size == 1 -> Confirmed.Exercise(loggedSets)
+            exercise.sets.first { it.id == setId }.doneAtMs != null -> Confirmed.LoggedSet
+            else -> null
+        }
+        when {
+            confirmed != needed -> when (needed) {
+                null -> Removal.Changed
+                Confirmed.LoggedSet -> Removal.AskAboutLoggedSet
+                is Confirmed.Exercise -> Removal.AskAboutExercise
+            }
+            needed is Confirmed.Exercise -> {
+                workouts.removeExercise(exercise.entry.id)
+                Removal.Removed
+            }
+            else -> {
+                workouts.removeSet(setId)
+                Removal.Removed
+            }
+        }
     }
 
     fun setNote(workoutExerciseId: Long, note: String) = writeToExercise(workoutExerciseId) {

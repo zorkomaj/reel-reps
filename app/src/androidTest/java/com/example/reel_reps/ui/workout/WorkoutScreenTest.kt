@@ -282,7 +282,7 @@ class WorkoutScreenTest {
     @Test
     fun anUpNextRowOpensThatExerciseInItsPlace() {
         openWorkout()
-        val row = hasContentDescription("Open Triceps Rope Pushdown") and hasClickAction()
+        val row = hasContentDescription("Open Triceps Rope Pushdown, 3 sets, last 3 × 12 @ 20 kg") and hasClickAction()
         list.performScrollToNode(row)
         assertAtLeast48dp(compose.onNode(row))
         compose.onNode(row).performScrollTo().performClick()
@@ -294,7 +294,7 @@ class WorkoutScreenTest {
             .performScrollTo().performClick()
         waitForDone("1")
         compose.onAllNodes(hasText("20 × 12")).assertCountEquals(3)
-        list.performScrollToNode(hasContentDescription("Open Chest Fly (Machine)"))
+        list.performScrollToNode(hasContentDescription("Open Chest Fly (Machine), 3 sets, last 3 × 12 @ 32 kg"))
         list.performScrollToNode(isHeading() and hasText("Chest Press (Machine)"))
         list.performScrollToNode(hasText("45 × 10"))
         compose.onAllNodes(hasText("45 × 10")).onFirst().assertIsDisplayed()

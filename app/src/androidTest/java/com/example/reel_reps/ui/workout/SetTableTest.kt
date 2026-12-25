@@ -75,6 +75,19 @@ class SetTableTest {
     }
 
     @Test
+    fun aRowTickedAgainFillsFromTheStart() {
+        show()
+        done = true
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals(filled(4), quarters())
+        done = false
+        compose.mainClock.advanceTimeByFrame()
+        done = true
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(filled(0), quarters())
+    }
+
+    @Test
     fun reducedMotionShowsTheDoneRowAtOnce() {
         show(reducedMotion = true)
         done = true

@@ -414,13 +414,14 @@ class WorkoutViewModelTest {
     fun writesQueuedBehindAFinishChangeNothing() = runTest {
         val bench = exercise("Bench")
         exercises.setSettingsNote(bench, "Seat 4")
-        val lateWrites = listOf<WorkoutViewModel.(setId: Long, entryId: Long) -> Unit>(
+        val lateWrites = listOf<suspend WorkoutViewModel.(setId: Long, entryId: Long) -> Unit>(
             { setId, _ -> untick(setId) },
             { setId, _ -> edit(setId, null, null, null) },
             { setId, _ -> edit(setId, 99.0, 9, null) },
             { setId, _ -> toggleWarmup(setId) },
             { setId, _ -> removeSet(setId) },
-            { _, entryId -> removeExercise(entryId) },
+            { setId, _ -> removeSet(setId, Confirmed.LoggedSet) },
+            { setId, _ -> removeSet(setId, Confirmed.Exercise(loggedSets = 1)) },
             { _, entryId -> setNote(entryId, "late") },
             { _, entryId -> addSet(entryId) },
             { _, entryId -> swap(entryId, bench) },
@@ -460,7 +461,7 @@ class WorkoutViewModelTest {
         viewModel.untick(setId)
         viewModel.addSet(entryId)
         viewModel.swap(entryId, exercise("Squat"))
-        viewModel.removeExercise(entryId)
+        viewModel.removeSet(setId, Confirmed.LoggedSet)
         viewModel.finish() // waits for all of them
 
         assertEquals(finished, workouts.get(state.workoutId))
@@ -625,8 +626,50 @@ class WorkoutViewModelTest {
         val changed = viewModel.await { it.totalSets == 2 }.exercises.single()
         assertEquals("slow" to "Seat 4", changed.note to changed.settingsNote)
 
-        viewModel.removeExercise(entryId)
+        viewModel.removeSet(changed.sets[1].id)
+        assertEquals(Removal.Removed, viewModel.removeSet(changed.sets[0].id, Confirmed.Exercise(loggedSets = 0)))
         assertEquals(0, viewModel.await { it.exercises.isEmpty() }.currentIndex)
+    }
+
+    @Test
+    fun aLoggedSetIsRemovedOnlyWhenThatWasConfirmed() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val id = viewModel.awaitWorkout().rows().first().id
+        viewModel.edit(id, 45.0, 10, null)
+        viewModel.tick(id)
+        assertEquals(Removal.AskAboutLoggedSet, viewModel.removeSet(id))
+        assertEquals(Removal.AskAboutLoggedSet, viewModel.removeSet(id, Confirmed.Exercise(loggedSets = 1)))
+        assertNotNull(storedSet(id))
+        assertEquals(Removal.Removed, viewModel.removeSet(id, Confirmed.LoggedSet))
+        assertNull(storedSet(id))
+    }
+
+    /** Asked for faster than the state on the screen can follow. */
+    @Test
+    fun theLastSetIsRemovedOnlyWithItsExercise() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val (first, second, last) = viewModel.awaitWorkout().rows().map { it.id }
+        viewModel.edit(last, 45.0, 10, null)
+        assertEquals(Removal.Removed, viewModel.removeSet(first))
+        assertEquals(Removal.Removed, viewModel.removeSet(second))
+        assertEquals(Removal.AskAboutExercise, viewModel.removeSet(last))
+        viewModel.tick(last)
+        // Confirmed before the tick was known, or as one set among others.
+        assertEquals(Removal.AskAboutExercise, viewModel.removeSet(last, Confirmed.Exercise(loggedSets = 0)))
+        assertEquals(Removal.AskAboutExercise, viewModel.removeSet(last, Confirmed.LoggedSet))
+        assertNotNull(storedSet(last))
+        assertEquals(Removal.Removed, viewModel.removeSet(last, Confirmed.Exercise(loggedSets = 1)))
+        assertEquals(0, workouts.observeInProgress().first()!!.exercises.size)
+    }
+
+    @Test
+    fun aConfirmationThatNoLongerFitsRemovesNothing() = runTest {
+        val viewModel = startedWith(exercise("Bench"))
+        val id = viewModel.awaitWorkout().rows().first().id
+        assertEquals(Removal.Changed, viewModel.removeSet(id, Confirmed.LoggedSet))
+        assertEquals(Removal.Changed, viewModel.removeSet(id, Confirmed.Exercise(loggedSets = 0)))
+        assertNotNull(storedSet(id))
+        assertEquals(Removal.Removed, viewModel.removeSet(-1))
     }
 
     @Test

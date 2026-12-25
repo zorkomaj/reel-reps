@@ -61,6 +61,16 @@ fun outcomeTexts(outcome: Outcome, water: String): List<String> = when (outcome)
     Outcome.BELOW -> listOf("Logged · cast into the $water", "Logged · the $water")
 }
 
+/** Says so when logged sets go with the exercise. */
+fun removeExerciseText(name: String, loggedSets: Int): String = when (loggedSets) {
+    0 -> "Remove $name from this workout?"
+    1 -> "Remove $name and its logged set?"
+    else -> "Remove $name and its $loggedSets logged sets?"
+}
+
+/** `Open Chest Fly, 3 sets, last 3 × 12 @ 32 kg`: the whole row, for a screen reader. */
+fun openText(block: ExerciseBlock): String = "Open ${block.name}, ${upNextText(block).replace(" · ", ", ")}"
+
 /** Asked before finishing with [count] sets left un-ticked. */
 fun untickedText(count: Int): String = when (count) {
     0 -> "Every set is ticked." // the last one while the question was open

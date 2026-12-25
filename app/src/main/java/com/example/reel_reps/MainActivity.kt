@@ -13,6 +13,8 @@ import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.pixel.PixelGridProvider
 import com.example.reel_reps.ui.pixel.PixelOverlayHost
 import com.example.reel_reps.ui.shell.AppShell
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private var isDemo = false
@@ -73,7 +75,10 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Demo(demo: DemoLaunch) {
-        val container by produceState<AppContainer?>(initialValue = null, demo) { value = demo.prepare() }
+        val container by produceState<AppContainer?>(initialValue = null, demo) {
+            // A test's composition goes on in the thread that woke it, and navigation needs the main one.
+            value = withContext(Dispatchers.Main) { demo.prepare() }
+        }
         container?.let { demo.sheet?.invoke() ?: Shell(it, demo.openAt) }
     }
 

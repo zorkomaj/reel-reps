@@ -15,20 +15,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+
+/** How long a question takes no taps after it has come up. */
+private const val DEAF_MS = 350
 
 private class Overlays {
     val open = mutableStateListOf<@Composable () -> Unit>()
@@ -92,7 +100,8 @@ internal fun OverlayGround(
 
 /**
  * A question with two answers, over the whole window. System back means [onDismiss]; touches
- * outside the plate do nothing. It stays open until the caller stops composing it.
+ * outside the plate do nothing, nor do touches on the answers in the first [DEAF_MS] milliseconds.
+ * It stays open until the caller stops composing it.
  */
 @Composable
 fun PixelDialog(
@@ -118,11 +127,29 @@ private fun DialogPlate(
     TitledPlate(title, onDismiss) {
         PixelText(message, PixelType.s, Modifier.padding(top = 8.dp))
         Row(
-            Modifier.fillMaxWidth().padding(top = 18.dp),
+            Modifier.fillMaxWidth().padding(top = 18.dp).noTapsAtFirst(),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             PixelButton(dismissText, onDismiss, Modifier.weight(1f))
             PixelButton(confirmText, onConfirm, Modifier.weight(1f), ButtonVariant.Go)
+        }
+    }
+}
+
+/** The second tap of a double tap must not answer a question that the first one brought up. */
+@Composable
+private fun Modifier.noTapsAtFirst(): Modifier {
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val shownMs = withFrameMillis { it }
+        while (withFrameMillis { it } - shownMs < DEAF_MS) Unit
+        ready = true
+    }
+    if (ready) return this
+    // Used up before the buttons see it, and never passed on to what lies behind the plate.
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
     }
 }

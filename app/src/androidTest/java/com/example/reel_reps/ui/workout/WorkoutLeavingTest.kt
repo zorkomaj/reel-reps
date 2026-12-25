@@ -7,12 +7,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isOn
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -49,11 +51,14 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** Ways out of a workout, on a write queue that the test can hold up. One exercise with three sets. */
+private const val NOT_SAVED = "Could not save. Try again."
+
+/** Ways out of a workout, and out of its sets, on a write queue that the test can hold up. One exercise with three sets. */
 class WorkoutLeavingTest {
     @get:Rule
     val compose = createComposeRule()
@@ -201,11 +206,96 @@ class WorkoutLeavingTest {
         repeat(2) {
             button("Finish").performClick()
             button("Finish").performClick()
-            waitUntil { compose.onAllNodes(hasText("Finish workout?")).fetchSemanticsNodes().isEmpty() }
-            compose.waitForIdle()
+            waitFor(hasText(NOT_SAVED))
+            button("OK").performClick()
+            compose.onNodeWithText(NOT_SAVED).assertDoesNotExist()
         }
         assertEquals(0, timesLeft)
         compose.onNode(tick("1") and isOn()).assertIsDisplayed()
+    }
+
+    @Test
+    fun aFailedDiscardOrRemovalSaysSo() {
+        show()
+        runBlocking { writeScope.coroutineContext.job.cancelAndJoin() }
+        button("Finish").performClick()
+        button("Discard").performClick()
+        waitFor(hasText(NOT_SAVED))
+        button("OK").performClick()
+        openOptions("1")
+        button("Remove set").performClick()
+        waitFor(hasText(NOT_SAVED))
+        button("OK").performClick()
+        compose.onNode(tick("1")).assertIsDisplayed()
+        assertEquals(0, timesLeft)
+    }
+
+    private fun openOptions(set: String) = compose.onNode(hasContentDescription("Set $set options")).performClick()
+
+    @Test
+    fun removingASetTickedJustBeforeAsks() {
+        show()
+        val gate = holdWrites()
+        compose.onNode(tick("1")).performClick()
+        openOptions("1")
+        button("Remove set").performClick()
+        gate.complete(Unit)
+        waitFor(hasText("This set is logged. Remove it?"))
+        assertEquals(1, storedDoneSets())
+        button("Remove").performClick()
+        waitUntil { storedDoneSets() == 0 }
+        waitUntil { compose.onAllNodes(tick("3")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** Three removals in the time of one: the last set is still there, and the question is about the exercise. */
+    @Test
+    fun removingTheLastSetTickedJustBeforeAsksAboutBoth() {
+        show()
+        for (left in listOf("2", "1")) {
+            openOptions("1")
+            button("Remove set").performClick()
+            waitUntil { compose.onAllNodes(tick("${left.toInt() + 1}")).fetchSemanticsNodes().isEmpty() }
+        }
+        val gate = holdWrites()
+        compose.onNode(tick("1")).performClick()
+        openOptions("1")
+        button("Remove set").performClick()
+        gate.complete(Unit)
+        waitFor(hasText("Remove Bench and its logged set?"))
+        assertEquals(1, storedDoneSets())
+        button("Keep").performClick()
+        compose.onNode(tick("1") and isOn()).assertIsDisplayed()
+    }
+
+    /** The question comes up where the menu was, with Remove below the menu's own button. */
+    @Test
+    fun aDoubleTapOnRemoveSetDoesNotAnswerTheQuestion() {
+        show()
+        compose.onNode(tick("1")).performClick()
+        waitFor(tick("1") and isOn())
+        openOptions("1")
+        val menuButton = button("Remove set").fetchSemanticsNode().boundsInRoot
+        button("Remove set").performClick()
+        waitFor(hasText("This set is logged. Remove it?"))
+        val both = menuButton.intersect(button("Remove").fetchSemanticsNode().boundsInRoot)
+        assertTrue("$both", both.width > 0 && both.height > 0)
+        button("Keep").performClick()
+        openOptions("1")
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        val tapThere = { compose.onNode(isRoot()).performTouchInput { click(both.center) } }
+        tapThere()
+        waitUntil {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText("This set is logged. Remove it?")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.mainClock.advanceTimeBy(100) // as fast as a double tap is
+        tapThere()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        runBlocking { writes.addAndAwait {} }
+        compose.onNodeWithText("This set is logged. Remove it?").assertIsDisplayed()
+        assertEquals(1, storedDoneSets())
     }
 
     @Test

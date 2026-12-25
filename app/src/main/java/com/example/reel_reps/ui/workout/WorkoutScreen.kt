@@ -57,14 +57,22 @@ private const val TAG = "ReelReps"
 
 private sealed interface Open {
     data class Number(val setId: Long, val field: SetField) : Open
-    data class Options(val setId: Long) : Open
 
-    /** The question before a set goes that is logged, or the last one of its exercise. */
-    data class Remove(val setId: Long) : Open
+    sealed interface AboutSet : Open {
+        val setId: Long
+    }
+
+    data class Options(override val setId: Long) : AboutSet
+    data class RemoveLoggedSet(override val setId: Long) : AboutSet
+
+    /** The set is the last one of its exercise. */
+    data class RemoveExercise(override val setId: Long) : AboutSet
     data class Settings(val exerciseId: String) : Open
 
     /** The end of the workout. What there is to ask depends on the sets as they are now. */
     data object Finish : Open
+
+    data object NotSaved : Open
 }
 
 /**
@@ -78,6 +86,7 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
     // Both live here because the workout is gone from the state before finish() returns.
     val scope = rememberCoroutineScope()
     var leaving by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<Open?>(null) }
 
     /** [write] ends the workout and says whether it did. If it did not, the question comes again. */
@@ -93,6 +102,7 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 Log.e(TAG, "Could not end the workout", e)
+                open = Open.NotSaved
             }
             leaving = false
         }
@@ -101,6 +111,30 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
     fun finish() = leave {
         vm.finish()
         true
+    }
+
+    /** What was open stays until the answer is there, and gives way to the question if there is one. */
+    fun removeSet(setId: Long, confirmed: Confirmed?) {
+        if (removing) return
+        removing = true
+        val asked = open
+        scope.launch(Dispatchers.Main) {
+            val next = try {
+                when (vm.removeSet(setId, confirmed)) {
+                    Removal.Removed -> null
+                    Removal.AskAboutLoggedSet -> Open.RemoveLoggedSet(setId)
+                    Removal.AskAboutExercise -> Open.RemoveExercise(setId)
+                    Removal.Changed -> Open.Options(setId)
+                }
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                Log.e(TAG, "Could not remove a set", e)
+                Open.NotSaved
+            }
+            // Closed in the meantime, it is not asked about any more.
+            if (open == asked || next == Open.NotSaved) open = next
+            removing = false
+        }
     }
 
     val workout = state
@@ -123,8 +157,16 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
     when (val shown = open) {
         null -> Unit
         is Open.Number -> SetKeypad(workout, shown, vm) { open = null }
-        is Open.Options -> SetOptions(workout, shown.setId, vm, onAsk = { open = Open.Remove(shown.setId) }) { open = null }
-        is Open.Remove -> RemoveQuestion(workout, shown.setId, vm) { open = null }
+        is Open.AboutSet -> RemovalDialog(
+            workout = workout,
+            shown = shown,
+            onToggleWarmup = {
+                vm.toggleWarmup(shown.setId)
+                open = null
+            },
+            onRemove = { removeSet(shown.setId, it) },
+            onClose = { open = null },
+        )
         is Open.Settings -> SettingsDialog(
             initial = workout.exercises.find { it.exerciseId == shown.exerciseId }?.settingsNote.orEmpty(),
             onSave = {
@@ -142,6 +184,7 @@ fun WorkoutScreen(vm: WorkoutViewModel, onPickExercise: (swapFor: Long?) -> Unit
                 DiscardDialog(onDiscard = { leave(vm::discard) }, onDismiss = { open = null })
             }
         }
+        Open.NotSaved -> NotSavedDialog { open = null }
     }
 }
 
@@ -224,52 +267,36 @@ private fun listParts(workout: WorkoutUiState, opened: Set<Long>): List<ListPart
     if (waiting.isNotEmpty()) add(ListPart.Waiting(waiting))
 }
 
-private fun WorkoutUiState.blockOf(setId: Long): ExerciseBlock? =
-    exercises.find { block -> block.sets.any { it.id == setId } }
-
-/** The menu of one set. [onAsk] is called instead of removing where that needs a question first. */
+/** The dialogs about removing a set. Each closes by itself if the set is gone. */
 @Composable
-private fun SetOptions(workout: WorkoutUiState, setId: Long, vm: WorkoutViewModel, onAsk: () -> Unit, onClose: () -> Unit) {
-    val block = workout.blockOf(setId) ?: return CloseNow(onClose)
-    val set = block.sets.first { it.id == setId }
-    SetOptionsDialog(
-        set = set,
-        onToggleWarmup = {
-            vm.toggleWarmup(setId)
-            onClose()
-        },
-        onRemove = {
-            if (set.done || block.sets.size == 1) {
-                onAsk()
-            } else {
-                vm.removeSet(setId)
-                onClose()
-            }
-        },
-        onDismiss = onClose,
-    )
-}
-
-@Composable
-private fun RemoveQuestion(workout: WorkoutUiState, setId: Long, vm: WorkoutViewModel, onClose: () -> Unit) {
-    val block = workout.blockOf(setId) ?: return CloseNow(onClose)
-    if (block.sets.size == 1) {
-        RemoveExerciseDialog(
-            name = block.name,
-            onRemove = {
-                vm.removeExercise(block.workoutExerciseId)
-                onClose()
-            },
+private fun RemovalDialog(
+    workout: WorkoutUiState,
+    shown: Open.AboutSet,
+    onToggleWarmup: () -> Unit,
+    onRemove: (Confirmed?) -> Unit,
+    onClose: () -> Unit,
+) {
+    val block = workout.exercises.find { block -> block.sets.any { it.id == shown.setId } } ?: return CloseNow(onClose)
+    when (shown) {
+        is Open.Options -> SetOptionsDialog(
+            set = block.sets.first { it.id == shown.setId },
+            onToggleWarmup = onToggleWarmup,
+            onRemove = { onRemove(null) },
             onDismiss = onClose,
         )
-    } else {
-        RemoveLoggedSetDialog(
-            onRemove = {
-                vm.removeSet(setId)
-                onClose()
-            },
+        is Open.RemoveLoggedSet -> RemoveLoggedSetDialog(
+            onRemove = { onRemove(Confirmed.LoggedSet) },
             onDismiss = onClose,
         )
+        is Open.RemoveExercise -> {
+            val loggedSets = block.sets.count { it.done }
+            RemoveExerciseDialog(
+                name = block.name,
+                loggedSets = loggedSets,
+                onRemove = { onRemove(Confirmed.Exercise(loggedSets)) },
+                onDismiss = onClose,
+            )
+        }
     }
 }
 
