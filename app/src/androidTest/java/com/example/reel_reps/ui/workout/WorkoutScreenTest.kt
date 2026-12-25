@@ -1,8 +1,10 @@
 package com.example.reel_reps.ui.workout
 
 import android.content.Intent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -28,15 +31,19 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
+import com.example.reel_reps.AppContainer
 import com.example.reel_reps.MainActivity
 import com.example.reel_reps.data.targetContext
 import com.example.reel_reps.ui.pixel.KEYPAD_VALUE_TAG
 import com.example.reel_reps.ui.pixel.Pal
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -263,6 +270,58 @@ class WorkoutScreenTest {
         compose.onNodeWithText("Swap machine").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("+ Add set").performClick()
         waitForCell("4", "kg", "45")
+    }
+
+    /** Taps "+ Add set" and lets less time pass than between the taps of a double tap, but enough for the new row. */
+    private fun tapAddSetAndWaitForItsRow(): Offset {
+        openWorkout()
+        list.performScrollToIndex(2) // far from the bottom bar
+        // Its left end, where the number of the new row will be, which opens the menu of the set.
+        val button = compose.onNodeWithText("+ Add set").fetchSemanticsNode().boundsInRoot
+        val place = button.centerLeft + Offset(button.width / 10, 0f)
+        compose.mainClock.autoAdvance = false
+        tapAt(place)
+        repeat(10) {
+            Thread.sleep(50) // for the database, which does not follow the test's clock
+            compose.mainClock.advanceTimeByFrame()
+        }
+        cell("4", "kg").assertExists()
+        return place
+    }
+
+    private fun tapAt(place: Offset) = compose.onNode(isRoot()).performTouchInput { click(place) }
+
+    private fun setsOfTheFirstExercise(): Int {
+        val container = scenario!!.let { s -> var c: AppContainer? = null; s.onActivity { c = it.shownContainer }; c!! }
+        return runBlocking {
+            container.workoutWrites.addAndAwait {}
+            container.workouts.observeInProgress().first()!!.exercises.first().sets.size
+        }
+    }
+
+    @Test
+    fun aDoubleTapAddsOneSet() {
+        val place = tapAddSetAndWaitForItsRow()
+        tapAt(place) // where the new row is by now
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(4, setsOfTheFirstExercise())
+        compose.onNodeWithTag(KEYPAD_VALUE_TAG).assertDoesNotExist()
+        compose.onNode(hasText("Close") and hasClickAction()).assertDoesNotExist()
+
+        compose.mainClock.advanceTimeBy(400)
+        val add = compose.onNodeWithText("+ Add set").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { repeat(2) { add() } } // with nothing drawn between the two
+        waitFor(hasContentDescription("Set 5 kg"))
+        assertEquals(5, setsOfTheFirstExercise())
+    }
+
+    @Test
+    fun aTickRightAfterAddingASetCounts() {
+        tapAddSetAndWaitForItsRow()
+        tickOf("4").performClick()
+        compose.mainClock.autoAdvance = true
+        waitForDone("4")
     }
 
     /** What is already ticked stays on the screen when the next exercise's turn comes. */

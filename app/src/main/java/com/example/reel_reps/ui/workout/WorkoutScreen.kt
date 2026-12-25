@@ -32,7 +32,9 @@ import com.example.reel_reps.ui.pixel.PixelHeaderButton
 import com.example.reel_reps.ui.pixel.PixelPanel
 import com.example.reel_reps.ui.pixel.PixelText
 import com.example.reel_reps.ui.pixel.PixelType
+import com.example.reel_reps.ui.pixel.TapGate
 import com.example.reel_reps.ui.pixel.artColumn
+import com.example.reel_reps.ui.pixel.noDoubleTapsWhileShut
 import com.example.reel_reps.ui.shell.ScreenFrame
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -180,17 +182,21 @@ private fun WorkoutList(
                 is ListPart.Waiting -> UpNext(part.blocks) { opened += it.workoutExerciseId }
                 is ListPart.InFull -> {
                     val block = part.block
-                    ExerciseSection(
-                        block = block,
-                        currentSetId = if (block === current) block.sets.firstOrNull { !it.done }?.id else null,
-                        askSetId = workout.askValueSetId,
-                        onOptions = { set -> onOpen(Open.Options(set.id)) },
-                        onNumber = { set, field -> onOpen(Open.Number(set.id, field)) },
-                        onTick = { set -> if (set.done) vm.untick(set.id) else vm.tick(set.id) },
-                        onSettings = { onOpen(Open.Settings(block.exerciseId)) },
-                        onAddSet = { vm.addSet(block.workoutExerciseId) },
-                        onSwap = { onPickExercise(block.workoutExerciseId) },
-                    )
+                    // Only for a double tap on "+ Add set": the new set may be ticked at once.
+                    val adding = remember { TapGate(openAtFirst = true) }
+                    Box(Modifier.noDoubleTapsWhileShut(adding)) {
+                        ExerciseSection(
+                            block = block,
+                            currentSetId = if (block === current) block.sets.firstOrNull { !it.done }?.id else null,
+                            askSetId = workout.askValueSetId,
+                            onOptions = { set -> onOpen(Open.Options(set.id)) },
+                            onNumber = { set, field -> onOpen(Open.Number(set.id, field)) },
+                            onTick = { set -> if (set.done) vm.untick(set.id) else vm.tick(set.id) },
+                            onSettings = { onOpen(Open.Settings(block.exerciseId)) },
+                            onAddSet = { adding.once { vm.addSet(block.workoutExerciseId) } },
+                            onSwap = { onPickExercise(block.workoutExerciseId) },
+                        )
+                    }
                 }
             }
         }

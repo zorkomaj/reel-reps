@@ -28,7 +28,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -41,6 +43,9 @@ import androidx.compose.ui.unit.dp
  * has closed: the second tap of a double tap is not meant for what the first one brought up.
  */
 private const val DEAF_MS = 350
+
+/** Taps no further apart than this are at the same place. */
+private val SAME_PLACE = 48.dp
 
 private class Overlays {
     val open = mutableStateListOf<@Composable () -> Unit>()
@@ -148,9 +153,9 @@ private fun DialogPlate(
     }
 }
 
-/** Shut for the first [DEAF_MS] milliseconds, and again after each [once]. */
-internal class TapGate {
-    var open by mutableStateOf(false)
+/** Shut for [DEAF_MS] milliseconds after each [once], and at first too unless [openAtFirst]. */
+internal class TapGate(openAtFirst: Boolean = false) {
+    var open by mutableStateOf(openAtFirst)
         internal set
 
     /** For a button that moves away under the finger, or must not do its work twice. */
@@ -168,12 +173,7 @@ internal fun Modifier.noTapsAtFirst(): Modifier = noTapsWhileShut(remember { Tap
 /** Opens [gate] when its time has come. */
 @Composable
 internal fun Modifier.noTapsWhileShut(gate: TapGate): Modifier {
-    LaunchedEffect(gate, gate.open) {
-        if (gate.open) return@LaunchedEffect
-        val shutMs = withFrameMillis { it }
-        while (withFrameMillis { it } - shutMs < DEAF_MS) Unit
-        gate.open = true
-    }
+    OpenInTime(gate)
     if (gate.open) return this
     // Used up before the buttons see it, and never passed on to what lies behind.
     return pointerInput(Unit) {
@@ -181,6 +181,35 @@ internal fun Modifier.noTapsWhileShut(gate: TapGate): Modifier {
             while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
     }
+}
+
+/**
+ * Opens [gate] when its time has come, and until then takes no second tap where the last one was: a new
+ * row may be there by now. Taps elsewhere are meant, and get through.
+ */
+@Composable
+internal fun Modifier.noDoubleTapsWhileShut(gate: TapGate): Modifier {
+    OpenInTime(gate)
+    return pointerInput(gate) {
+        var last = Offset.Unspecified
+        awaitPointerEventScope {
+            while (true) {
+                for (change in awaitPointerEvent(PointerEventPass.Initial).changes.filter { it.changedToDown() }) {
+                    val again = last != Offset.Unspecified && (change.position - last).getDistance() <= SAME_PLACE.toPx()
+                    if (!gate.open && again) change.consume()
+                    last = change.position
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpenInTime(gate: TapGate) = LaunchedEffect(gate, gate.open) {
+    if (gate.open) return@LaunchedEffect
+    val shutMs = withFrameMillis { it }
+    while (withFrameMillis { it } - shutMs < DEAF_MS) Unit
+    gate.open = true
 }
 
 /** A choice between [options], or none, one button below the other. Otherwise like [PixelDialog]. */

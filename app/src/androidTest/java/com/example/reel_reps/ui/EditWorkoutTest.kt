@@ -39,25 +39,35 @@ import com.example.reel_reps.data.db.WorkoutStatus
 import com.example.reel_reps.data.targetContext
 import com.example.reel_reps.ui.pixel.KEYPAD_VALUE_TAG
 import com.example.reel_reps.ui.records.dateText
+import com.example.reel_reps.ui.workout.Confirmed
+import com.example.reel_reps.ui.workout.EditWorkoutViewModel
 import com.example.reel_reps.ui.workout.WorkoutViewModel
 import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 
 private const val TEST_DB = "edit-workout-test.db"
 private const val DELETE_INSTEAD = "Delete the workout from its page instead."
 
 /** The edit mode of a finished workout, in the real shell. */
 class EditWorkoutTest {
-    @get:Rule
+    /** Around the other rule, so that the file goes only after the screens that read it. */
+    @get:Rule(order = 0)
+    val database = object : ExternalResource() {
+        override fun after() {
+            targetContext().deleteDatabase(TEST_DB)
+        }
+    }
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var container: AppContainer
@@ -70,11 +80,6 @@ class EditWorkoutTest {
         container = freshContainer(TEST_DB)
         bench = container.exercises.createCustom("Bench", MuscleGroup.CHEST, SetKind.WEIGHT_REPS)
         plank = container.exercises.createCustom("Plank", MuscleGroup.CORE, SetKind.TIMED)
-    }
-
-    @After
-    fun deleteDatabase() {
-        targetContext().deleteDatabase(TEST_DB)
     }
 
     private fun hold(seconds: Int) = SetType.NORMAL to SetPerf(SetKind.TIMED, durationSec = seconds)
@@ -364,6 +369,50 @@ class EditWorkoutTest {
         compose.onNode(hasContentDescription("Workout in progress")).performClick()
         compose.waitFor(hasText("Reel in"))
         compose.onNode(isHeading() and hasText("Now")).assertIsDisplayed()
+    }
+
+    /** The changes that [vm] made to the first exercise of [workoutId], one tried after the other. */
+    private fun changesMade(vm: EditWorkoutViewModel, workoutId: Long): List<String> {
+        val entry = stored(workoutId).exercises.first()
+        val set = entry.sets.first().id
+        val changes = listOf<Pair<String, suspend () -> Unit>>(
+            "edit" to { vm.edit(set, 99.0, 3, null) },
+            "toggleWarmup" to { vm.toggleWarmup(set) },
+            "addSet" to { vm.addSet(entry.entry.id) },
+            "removeSet" to { vm.removeSet(set, Confirmed.LoggedSet) },
+        )
+        return changes.filter { (_, change) ->
+            val before = stored(workoutId)
+            runBlocking { change() }
+            drainWrites()
+            stored(workoutId) != before
+        }.map { it.first }
+    }
+
+    /** The page offers only its own sets, so this asks the view model for others. */
+    @Test
+    fun onlyTheEditedWorkoutIsWithinReachAndOnlyWhenFinished() {
+        val edited = logPushDay()
+        val finished = log(bench to listOf(kg(60.0, 10), kg(60.0, 9)), title = "Other day", daysAgo = 3)
+        val running = runBlocking {
+            container.workouts.start(null, "Now", now - 60_000).also { id ->
+                container.workouts.addExercise(id, bench, now)
+                while (sets(id).size < 2) container.workouts.addSet(stored(id).exercises.single().entry.id, SetType.NORMAL, now)
+                for (set in sets(id)) {
+                    container.workouts.updateSet(set.id, 60.0, 10, null)
+                    container.workouts.setDone(set.id, now)
+                }
+            }
+        }
+        fun editorOf(id: Long) = EditWorkoutViewModel(id, container.workouts, container.workoutWrites)
+        val beyondReach = mapOf(
+            "another finished one" to changesMade(editorOf(edited), finished),
+            "the one in progress" to changesMade(editorOf(edited), running),
+            "one in progress as its own" to changesMade(editorOf(running), running),
+        )
+        assertEquals(beyondReach.mapValues { emptyList<String>() }, beyondReach)
+        // The same calls do change what they may.
+        assertEquals(listOf("edit", "toggleWarmup", "addSet", "removeSet"), changesMade(editorOf(finished), finished))
     }
 
     @Test
