@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.reel_reps.core.library.MuscleGroup
 import com.example.reel_reps.core.logging.SetKind
+import com.example.reel_reps.core.strong.StrongLayout
 import com.example.reel_reps.data.ExportState
 import com.example.reel_reps.data.db.SetEntryEntity
 import com.example.reel_reps.data.db.WorkoutEntity
@@ -181,7 +182,37 @@ class ExportScreenTest : FilePageTest() {
         pickNew("half.csv")
         waitFor(hasText("Could not write the file."))
         assertNoFile("half.csv")
-        assertEquals(listOf("write half.csv"), documents.opened.toList())
+        assertEquals(listOf("write half.csv"), documents.writes())
+    }
+
+    @Test
+    fun aFileThatIsNotWhatWasWrittenIsNoExport() {
+        logThree()
+        showExport()
+        waitForFrom("2 Dec 2026")
+        documents.shortens = true
+        tap("Export")
+        pickNew("short.csv")
+        waitFor(hasText("Could not write the file."))
+        assertNoFile("short.csv")
+    }
+
+    @Test
+    fun aPlaceChosenWhileAnotherExportRunsIsNotLeftEmpty() {
+        documents.heldWrite = CountDownLatch(1)
+        documents.files["b.csv"] = ByteArray(0)
+        documents.files["older.csv"] = "older".toByteArray()
+        fun export(name: String) =
+            container.exportJobs.export(documents.uri(name), null, true, StrongLayout.SEMICOLON, zone)
+        try {
+            for (name in listOf("a.csv", "b.csv", "older.csv")) export(name)
+            waitUntil { !documents.files.containsKey("b.csv") }
+        } finally {
+            documents.heldWrite!!.countDown()
+        }
+        waitUntil { container.exportJobs.state.value is ExportState.Written }
+        assertEquals("older", text("older.csv"))
+        assertEquals(listOf("write a.csv"), documents.writes())
     }
 
     @Test
@@ -206,6 +237,6 @@ class ExportScreenTest : FilePageTest() {
         }
         waitFor(hasText("It holds 2 workouts."))
         assertEquals(ExportState.Written("a.csv", 2), container.exportJobs.state.value)
-        assertEquals(listOf("write a.csv"), documents.opened.toList())
+        assertEquals(listOf("write a.csv"), documents.writes())
     }
 }

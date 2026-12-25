@@ -43,9 +43,10 @@ import kotlinx.coroutines.flow.StateFlow
 fun BackupScreen(vm: BackupViewModel, stripe: AwningStripe, onBack: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val workoutInProgress by vm.workoutInProgress.collectAsStateWithLifecycle()
-    val saving = rememberDocumentPicker(remember { CreateDocument("application/json") }, vm::save)
+    val turn = remember { PickerTurn() }
+    val saving = rememberDocumentPicker(remember { CreateDocument("application/json") }, turn, vm::save)
     // Every type, because not every app that hands over a file knows it for JSON.
-    val opening = rememberDocumentPicker(remember { OpenDocument() }, vm::read)
+    val opening = rememberDocumentPicker(remember { OpenDocument() }, turn, vm::read)
 
     SubPageList("Backup", stripe, onBack) {
         item { SavePlate(state, saving.isMissing, vm) { saving.open(vm.suggestedName()) } }
@@ -73,7 +74,7 @@ private fun SavePlate(state: BackupState, noPicker: Boolean, vm: BackupViewModel
                 Outcome(savedText(state.name))
                 Contents(contents(state.summary, vm.zone))
             }
-            is BackupState.NotSaved -> Problem("Could not save the backup." + if (state.fileLeft) FILE_LEFT else "")
+            is BackupState.NotSaved -> Problem(failureText("Could not save the backup.", state.fileLeft, state.olderLost))
             else -> if (noPicker) Problem(NO_PICKER)
         }
     }

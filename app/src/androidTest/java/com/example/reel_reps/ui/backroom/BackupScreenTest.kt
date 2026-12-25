@@ -2,6 +2,7 @@ package com.example.reel_reps.ui.backroom
 
 import android.content.Intent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
@@ -151,7 +152,7 @@ class BackupScreenTest : FilePageTest() {
         }
         drainWrites()
         assertEquals(before, stored())
-        assertEquals("read to show it, twice", 2, documents.opened.count { it == "read mine.json" })
+        assertEquals("once to check the save, twice to show it", 3, documents.opened.count { it == "read mine.json" })
     }
 
     @Test
@@ -192,6 +193,31 @@ class BackupScreenTest : FilePageTest() {
     }
 
     @Test
+    fun anotherBackupInPlaceOfThePickedOneIsRefused() {
+        showBackup()
+        save("other.json")
+        runBlocking { container.routines.create("Newer") }
+        save("mine.json")
+        askToRestore("mine.json")
+        val before = stored()
+        documents.files["mine.json"] = documents.files.getValue("other.json")
+        tap("Restore")
+        waitFor(hasText("This file has changed since you picked it. Pick it again."))
+        waitFor(hasText("Nothing was changed."))
+        assertEquals(before, stored())
+        assertEquals(0, restores)
+    }
+
+    @Test
+    fun aFileTooBigForTheMemoryIsRefused() {
+        documents.readingFails = OutOfMemoryError("made up")
+        showBackup()
+        pickToRestore("huge.json")
+        waitFor(hasText("This file is too big for the app to read."))
+        waitFor(hasText("Nothing was changed."))
+    }
+
+    @Test
     fun nothingCanBeTouchedWhileARestoreRuns() {
         showBackup()
         save("mine.json")
@@ -213,7 +239,7 @@ class BackupScreenTest : FilePageTest() {
         }
         waitForRestored()
         waitForSign("Backup")
-        assertEquals("once to show, once to restore", 2, documents.opened.count { it == "read mine.json" })
+        assertEquals("once to check the save, once to show, once to restore", 3, documents.opened.count { it == "read mine.json" })
     }
 
     @Test
@@ -225,7 +251,51 @@ class BackupScreenTest : FilePageTest() {
         compose.waitForIdle()
         save("mine.json")
         assertEquals(2, picker.asked.size)
-        assertEquals(listOf("write mine.json"), documents.opened.toList())
+        assertEquals(listOf("write mine.json"), documents.writes())
+    }
+
+    @Test
+    fun onlyOnePickerOpensAtATime() {
+        showBackup()
+        val clicks = listOf("Save backup", "Pick a file")
+            .map { button(it).fetchSemanticsNode().config[SemanticsActions.OnClick].action!! }
+        compose.runOnUiThread { clicks.forEach { it() } }
+        assertEquals(1, picker.asked.size)
+        picker.answer(null)
+        tap("Pick a file")
+        assertEquals(2, picker.asked.size)
+    }
+
+    @Test
+    fun anAnswerThatComesAfterThePageWasLeftIsStillUsed() {
+        showWithPicker(BackRoomPage)
+        waitForSign("Back room")
+        tap("Backup")
+        waitForSign("Backup")
+        tap("Save backup")
+        goBack()
+        waitForSign("Back room")
+        pickNew("late.json")
+        waitUntil { container.backupJobs.state.value is BackupState.Saved }
+        assertEquals(1, BackupJson.decode(text("late.json")).workouts.size)
+        tap("Backup")
+        waitFor(hasText("Saved as late.json in the folder you picked."))
+    }
+
+    @Test
+    fun aPlaceChosenWhileAnotherSaveRunsIsNotLeftEmpty() {
+        documents.heldWrite = CountDownLatch(1)
+        documents.files["b.json"] = ByteArray(0)
+        documents.files["older.json"] = "older".toByteArray()
+        try {
+            for (name in listOf("a.json", "b.json", "older.json")) container.backupJobs.save(documents.uri(name))
+            waitUntil { !documents.files.containsKey("b.json") }
+        } finally {
+            documents.heldWrite!!.countDown()
+        }
+        waitUntil { container.backupJobs.state.value is BackupState.Saved }
+        assertEquals("older", text("older.json"))
+        assertEquals(listOf("write a.json"), documents.writes())
     }
 
     @Test
@@ -252,7 +322,7 @@ class BackupScreenTest : FilePageTest() {
         waitUntil { container.backupJobs.state.value is BackupState.Saved }
         tap("Backup")
         waitFor(hasText("Saved as mine.json in the folder you picked."))
-        assertEquals(listOf("write mine.json"), documents.opened.toList())
+        assertEquals(listOf("write mine.json"), documents.writes())
         // Seen once, it is not there the next time.
         goBack()
         waitForSign("Back room")
@@ -277,6 +347,27 @@ class BackupScreenTest : FilePageTest() {
     }
 
     @Test
+    fun aFileThatIsNotWhatWasWrittenIsNoBackup() {
+        showBackup()
+        documents.shortens = true
+        tap("Save backup")
+        pickNew("short.json")
+        waitFor(hasText("Could not save the backup."))
+        assertNoFile("short.json")
+    }
+
+    @Test
+    fun aFailureOverAnOlderFileSaysThatItIsGone() {
+        showBackup()
+        documents.breaksOff = true
+        documents.files["older.json"] = "older".toByteArray()
+        tap("Save backup")
+        picker.answer(documents.uri("older.json"))
+        waitFor(hasText("Could not save the backup. The older file you picked is gone."))
+        assertNoFile("older.json")
+    }
+
+    @Test
     fun anOlderFileThatCouldNotBeOpenedStays() {
         showBackup()
         documents.opensToWrite = false
@@ -287,7 +378,30 @@ class BackupScreenTest : FilePageTest() {
         assertEquals("older", text("older.json"))
     }
 
-    /** Where the rest timer is to be cancelled. */
+    /** Where the rest timer is to be cancelled, as the app itself is wired. */
+    @Test
+    fun theContainerHearsOfARestoreButNotOfOneThatFailed() {
+        showBackup()
+        save("mine.json")
+        runBlocking { container.routines.create("Newer") }
+        val before = stored()
+        val db = container.database.openHelper.writableDatabase
+        db.execSQL("CREATE TRIGGER fail BEFORE DELETE ON routine BEGIN SELECT RAISE(ABORT, 'made up'); END")
+        askToRestore("mine.json")
+        tap("Restore")
+        waitFor(hasText("The app could not take this backup."))
+        waitFor(hasText("Nothing was changed."))
+        assertEquals(before, stored())
+        assertEquals(0, restores)
+
+        db.execSQL("DROP TRIGGER fail")
+        askToRestore("mine.json")
+        tap("Restore")
+        waitForRestored()
+        assertEquals(1, restores)
+    }
+
+    /** With a hook that fails. */
     @Test
     fun theHookRunsAfterARestoreAndNoOtherTime() {
         val calls = AtomicInteger()

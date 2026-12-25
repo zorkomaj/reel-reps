@@ -38,7 +38,7 @@ fun ExportScreen(vm: ExportViewModel, stripe: AwningStripe, onBack: () -> Unit) 
     val state by vm.state.collectAsStateWithLifecycle()
     val job by vm.job.collectAsStateWithLifecycle()
     var choosing by remember { mutableStateOf<LocalDate?>(null) }
-    val picker = rememberDocumentPicker(remember { CreateDocument("text/csv") }, vm::export)
+    val picker = rememberDocumentPicker(remember { CreateDocument("text/csv") }, remember { PickerTurn() }, vm::export)
 
     SubPageList("Export", stripe, onBack) {
         val shown = state ?: return@SubPageList
@@ -57,7 +57,8 @@ fun ExportScreen(vm: ExportViewModel, stripe: AwningStripe, onBack: () -> Unit) 
                         Outcome(savedText(ended.name))
                         Paragraph("It holds ${workoutsText(ended.workouts)}.")
                     }
-                    is ExportState.NotWritten -> Problem("Could not write the file." + if (ended.fileLeft) FILE_LEFT else "")
+                    is ExportState.NotWritten ->
+                        Problem(failureText("Could not write the file.", ended.fileLeft, ended.olderLost))
                     else -> if (picker.isMissing) Problem(NO_PICKER)
                 }
             }

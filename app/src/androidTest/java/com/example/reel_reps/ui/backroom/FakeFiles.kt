@@ -29,6 +29,7 @@ import java.io.OutputStream
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertFalse
 
 /** Documents in memory, by name. A call on the main thread fails the test. */
@@ -38,6 +39,10 @@ class FakeDocuments : Documents {
     @Volatile var opensToWrite = true
     @Volatile var breaksOff = false
     @Volatile var deletes = true
+
+    /** Loses the last byte of everything that is written, without an error. */
+    @Volatile var shortens = false
+    @Volatile var readingFails: Throwable? = null
     @Volatile var heldWrite: CountDownLatch? = null
 
     fun uri(name: String): Uri = Uri.parse("content://test.documents/$name")
@@ -50,6 +55,7 @@ class FakeDocuments : Documents {
     override fun openToRead(document: Uri): InputStream {
         val name = offMain(document)
         opened += "read $name"
+        readingFails?.let { throw it }
         return files[name]?.inputStream() ?: throw FileNotFoundException(name)
     }
 
@@ -69,10 +75,12 @@ class FakeDocuments : Documents {
             }
 
             override fun close() {
-                if (!breaksOff) files[name] = toByteArray()
+                if (!breaksOff) files[name] = toByteArray().let { if (shortens) it.copyOf(it.size - 1) else it }
             }
         }
     }
+
+    fun writes() = opened.filter { it.startsWith("write") }
 
     override fun nameOf(document: Uri): String? = offMain(document)
 
@@ -105,13 +113,25 @@ class FakePicker : ActivityResultRegistryOwner {
     }
 }
 
+/** Counts how often the app has been told of a restore. */
+class CountingContainer(database: String, documents: Documents) :
+    AppContainer(targetContext(), database, FakeRestAlarms(), FakeRestNotifier(), documents) {
+    val restores = AtomicInteger()
+
+    override suspend fun onRestored() {
+        super.onRestored()
+        restores.incrementAndGet()
+    }
+}
+
 /** A page that reads or writes files, in the real shell with files and picker of the test's own. */
 abstract class FilePageTest : PageTest() {
     protected val documents = FakeDocuments()
     protected val picker = FakePicker()
 
-    override fun newContainer(database: String) = 
-        AppContainer(targetContext(), database, FakeRestAlarms(), FakeRestNotifier(), documents)
+    override fun newContainer(database: String) = CountingContainer(database, documents)
+
+    protected val restores get() = (container as CountingContainer).restores.get()
 
     protected fun showWithPicker(page: SubPage) = compose.setContent {
         CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {

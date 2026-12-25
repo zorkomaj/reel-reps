@@ -27,7 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /** The app's single instances, wired by hand around one database file. Creating it opens no file. */
-class AppContainer(
+open class AppContainer(
     context: Context,
     databaseName: String = DATABASE_NAME,
     restAlarms: RestAlarms = AndroidRestAlarms(context.applicationContext),
@@ -72,7 +72,7 @@ class AppContainer(
     val exportJobs by lazy { ExportJobs(workoutExporter, documents, applicationScope) }
 
     /** Everything in the database has just been replaced, and the app still takes no input. */
-    private suspend fun onRestored() {
+    protected open suspend fun onRestored() {
         // TODO: cancel the running rest timer here. It is built on another branch.
     }
 

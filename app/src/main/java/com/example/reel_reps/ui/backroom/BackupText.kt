@@ -25,7 +25,12 @@ internal fun savedText(name: String?): String {
     return if (shown == null) "Saved in the folder you picked." else "Saved as $shown in the folder you picked."
 }
 
-internal const val FILE_LEFT = " An unfinished file may be left in the folder you picked."
+/** What went wrong with a new file, and what became of the place it was to go to. */
+internal fun failureText(failure: String, fileLeft: Boolean, olderLost: Boolean): String = listOfNotNull(
+    failure,
+    if (olderLost) "The older file you picked is gone." else null,
+    if (fileLeft) "An unfinished file may be left in the folder you picked." else null,
+).joinToString(" ")
 
 internal fun workoutsText(count: Int) = if (count == 1) "1 workout" else "$count workouts"
 

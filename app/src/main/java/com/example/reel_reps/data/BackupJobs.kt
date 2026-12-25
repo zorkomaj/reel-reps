@@ -5,7 +5,7 @@ import android.util.Log
 import com.example.reel_reps.core.backup.BackupFormatException
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InputStream
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,12 +21,20 @@ sealed interface BackupState {
 
     data object Saving : BackupState
     data class Saved(val name: String?, val summary: BackupSummary) : BackupState
-    data class NotSaved(val fileLeft: Boolean) : BackupState
+    data class NotSaved(val fileLeft: Boolean, val olderLost: Boolean) : BackupState
 
     data object Reading : BackupState
 
-    /** A usable file. With [asking], the owner is being asked whether it may replace everything. */
-    data class Read(val document: Uri, val summary: BackupSummary, val asking: Boolean = false) : BackupState
+    /**
+     * A usable file, with the [sha256] of the content that [summary] describes. With [asking], the
+     * owner is being asked whether it may replace everything.
+     */
+    data class Read(
+        val document: Uri,
+        val summary: BackupSummary,
+        val sha256: String,
+        val asking: Boolean = false,
+    ) : BackupState
 
     /** The file cannot be used, and nothing has changed. */
     data class Refused(val reason: String) : BackupState
@@ -55,23 +63,32 @@ class BackupJobs(
     private val _state = MutableStateFlow<BackupState>(BackupState.Idle)
     val state: StateFlow<BackupState> = _state.asStateFlow()
 
-    /** Into a [document] that the picker has just created. */
-    fun save(document: Uri) = start(BackupState.Saving) {
-        val stored = documents.store(document) { out ->
-            val content = ByteArrayOutputStream().also { backups.export(it) }.toByteArray()
-            out.write(content)
-            // What the file really holds, and proof that it can be restored.
-            backups.inspect(content.inputStream())
+    /** Into a [document] that the picker has just created. While anything else is under way, it is removed again. */
+    fun save(document: Uri) {
+        val started = start(BackupState.Saving) {
+            val stored = documents.store(document) { out ->
+                val content = ByteArrayOutputStream().also { backups.export(it) }.toByteArray()
+                checkSize(content)
+                out.write(content)
+                // Proof that it can be restored. [store] sees to it that the file holds just this.
+                backups.inspect(content.inputStream())
+            }
+            when (stored) {
+                is Stored.Done -> BackupState.Saved(stored.name, stored.value)
+                is Stored.Failed -> BackupState.NotSaved(stored.fileLeft, stored.olderLost)
+            }
         }
-        when (stored) {
-            is Stored.Done -> BackupState.Saved(stored.name, stored.value)
-            is Stored.Failed -> BackupState.NotSaved(stored.fileLeft)
-        }
+        if (!started) scope.launch(Dispatchers.IO) { documents.discard(document) }
     }
 
-    fun read(document: Uri) = start(BackupState.Reading) {
-        attempt("Could not prepare the library") { prepare() }
-        refusingBadFiles { BackupState.Read(document, backups.inspect(contentOf(document))) }
+    fun read(document: Uri) {
+        start(BackupState.Reading) {
+            attempt("Could not prepare the library") { prepare() }
+            refusingBadFiles {
+                val content = contentOf(document)
+                BackupState.Read(document, backups.inspect(content.inputStream()), sha256(content))
+            }
+        }
     }
 
     /** Asks whether the file that was read may replace everything. */
@@ -86,7 +103,11 @@ class BackupJobs(
         if (!read.asking || !_state.compareAndSet(read, BackupState.Restoring)) return
         launch {
             refusingBadFiles {
-                val result = backups.restore(contentOf(read.document))
+                val content = contentOf(read.document)
+                if (sha256(content) != read.sha256) {
+                    throw BackupFormatException("This file has changed since you picked it. Pick it again.")
+                }
+                val result = backups.restore(content.inputStream())
                 attempt("Could not tidy up after a restore") { onRestored() }
                 BackupState.Restored(result)
             }
@@ -96,9 +117,12 @@ class BackupJobs(
     /** The page is gone: how the last thing ended has been seen. What is still under way goes on. */
     fun leave() = _state.update { if (it.isBusy) it else BackupState.Idle }
 
-    private fun start(busy: BackupState, work: suspend () -> BackupState) {
+    /** Returns whether it did: only one thing is under way at a time. */
+    private fun start(busy: BackupState, work: suspend () -> BackupState): Boolean {
         val before = _state.value
-        if (!before.isBusy && _state.compareAndSet(before, busy)) launch(work)
+        val starts = !before.isBusy && _state.compareAndSet(before, busy)
+        if (starts) launch(work)
+        return starts
     }
 
     private fun launch(work: suspend () -> BackupState) {
@@ -106,11 +130,15 @@ class BackupJobs(
     }
 
     /** All of it, so that nothing is held open while the database is busy. */
-    private fun contentOf(document: Uri): InputStream {
-        val bytes = documents.openToRead(document).use { it.readNBytes(MAX_BYTES + 1) }
-        if (bytes.size > MAX_BYTES) throw BackupFormatException("This file is not a backup: it is far too big.")
-        return bytes.inputStream()
+    private fun contentOf(document: Uri): ByteArray =
+        documents.openToRead(document).use { it.readNBytes(MAX_BYTES + 1) }.also(::checkSize)
+
+    private fun checkSize(content: ByteArray) {
+        if (content.size > MAX_BYTES) throw BackupFormatException("This file is not a backup: it is far too big.")
     }
+
+    private fun sha256(content: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(content).toHexString()
 
     private suspend fun refusingBadFiles(use: suspend () -> BackupState): BackupState = try {
         use()
@@ -118,6 +146,10 @@ class BackupJobs(
         throw e
     } catch (e: BackupFormatException) {
         BackupState.Refused(e.message.orEmpty())
+    } catch (e: OutOfMemoryError) {
+        // Reading a file takes many times its size. A restore under way has been undone.
+        Log.e(TAG, "No memory for a backup", e)
+        BackupState.Refused("This file is too big for the app to read.")
     } catch (e: Exception) {
         Log.e(TAG, "Could not use a backup", e)
         val unreadable = e is IOException || e is SecurityException

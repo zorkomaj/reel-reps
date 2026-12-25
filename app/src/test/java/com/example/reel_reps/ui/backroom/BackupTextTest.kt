@@ -38,6 +38,17 @@ class BackupTextTest {
     }
 
     @Test
+    fun aFailureSaysWhatBecameOfTheFile() {
+        val failed = "Could not save the backup."
+        val left = "An unfinished file may be left in the folder you picked."
+        val gone = "The older file you picked is gone."
+        assertEquals(failed, failureText(failed, fileLeft = false, olderLost = false))
+        assertEquals("$failed $left", failureText(failed, fileLeft = true, olderLost = false))
+        assertEquals("$failed $gone", failureText(failed, fileLeft = false, olderLost = true))
+        assertEquals("$failed $gone $left", failureText(failed, fileLeft = true, olderLost = true))
+    }
+
+    @Test
     fun contentsNameEveryCount() {
         val counts = listOf("Workouts" to "12", "Sets" to "250", "Routines" to "1", "Own exercises" to "2", "Measurements" to "0")
         assertEquals(listOf("Saved on" to "27 Sep 1972, 07:05") + counts, contents(summary, ZoneOffset.UTC))
