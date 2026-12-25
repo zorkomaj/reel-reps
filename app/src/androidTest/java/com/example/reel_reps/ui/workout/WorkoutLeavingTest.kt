@@ -1,6 +1,7 @@
 package com.example.reel_reps.ui.workout
 
 import android.os.SystemClock
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -51,6 +52,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -296,6 +298,96 @@ class WorkoutLeavingTest {
         runBlocking { writes.addAndAwait {} }
         compose.onNodeWithText("This set is logged. Remove it?").assertIsDisplayed()
         assertEquals(1, storedDoneSets())
+    }
+
+    private fun tapAt(spot: Offset) = compose.onNode(isRoot()).performTouchInput { click(spot) }
+
+    /** With the test's clock held, so that the next tap can come as fast as in a double tap. */
+    private fun advanceUntil(condition: () -> Boolean) = waitUntil {
+        compose.mainClock.advanceTimeByFrame()
+        condition()
+    }
+
+    private fun shows(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+
+    /** The menu's own button lies over the Done column, where one tap un-ticks a logged set. */
+    @Test
+    fun aDoubleTapThatClosesAMenuDoesNotUntickASet() {
+        show()
+        for (set in listOf("1", "2", "3")) {
+            compose.onNode(tick(set)).performClick()
+            waitFor(tick(set) and isOn())
+        }
+        val ticks = compose.onAllNodes(isToggleable()).fetchSemanticsNodes().map { it.boundsInRoot }
+        openOptions("1")
+        val close = button("Close").fetchSemanticsNode().boundsInRoot
+        val both = ticks.map { it.intersect(close) }.firstOrNull { it.width > 0 && it.height > 0 }
+        assertNotNull("no tick under $close: $ticks", both)
+
+        compose.mainClock.autoAdvance = false
+        tapAt(both!!.center)
+        advanceUntil { !shows("Close") }
+        compose.mainClock.advanceTimeBy(100)
+        tapAt(both.center)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        runBlocking { writes.addAndAwait {} }
+        assertEquals("ticked after a double tap", 3, storedDoneSets())
+
+        tapAt(both.center)
+        waitUntil { storedDoneSets() == 2 }
+    }
+
+    /** The set is ticked while the question about its exercise is open, so the question changes. */
+    @Test
+    fun aQuestionThatChangesTakesNoTapAtFirst() {
+        show()
+        for (left in listOf(2, 1)) {
+            openOptions("1")
+            button("Remove set").performClick()
+            waitUntil { compose.onAllNodes(tick("${left + 1}")).fetchSemanticsNodes().isEmpty() }
+        }
+        openOptions("1")
+        button("Remove set").performClick()
+        waitFor(hasText("Remove Bench from this workout?"))
+        compose.waitForIdle()
+        val keep = button("Keep").fetchSemanticsNode().boundsInRoot.center
+        compose.mainClock.autoAdvance = false
+        viewModel.tick(viewModel.state.value!!.exercises.single().sets.single().id)
+        val changed = "Remove Bench and its logged set?"
+        advanceUntil { shows(changed) }
+        compose.mainClock.advanceTimeBy(100)
+        tapAt(keep)
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNodeWithText(changed).assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(400)
+        tapAt(keep)
+        compose.mainClock.autoAdvance = true
+        waitUntil { !shows(changed) }
+    }
+
+    @Test
+    fun theFailureMessageTakesNoTapAtFirst() {
+        show()
+        runBlocking { writeScope.coroutineContext.job.cancelAndJoin() }
+        button("Finish").performClick()
+        button("Discard").performClick()
+        waitFor(hasText(NOT_SAVED))
+        val ok = button("OK").fetchSemanticsNode().boundsInRoot.center
+        button("OK").performClick()
+        button("Finish").performClick()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        button("Discard").performClick()
+        advanceUntil { shows(NOT_SAVED) }
+        compose.mainClock.advanceTimeBy(100)
+        tapAt(ok)
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNodeWithText(NOT_SAVED).assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(400)
+        tapAt(ok)
+        compose.mainClock.autoAdvance = true
+        waitUntil { !shows(NOT_SAVED) }
     }
 
     @Test

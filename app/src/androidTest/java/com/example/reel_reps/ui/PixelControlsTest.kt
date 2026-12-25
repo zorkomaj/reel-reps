@@ -151,6 +151,29 @@ class PixelControlsTest {
         compose.runOnIdle { assertEquals(1, behind) }
     }
 
+    /** So that the second tap of a double tap on an answer cannot reach the screen behind it. */
+    @Test
+    fun theScreenTakesNoTapJustAfterADialogHasClosed() {
+        open = true
+        showDialogOverButton()
+        compose.mainClock.autoAdvance = false
+        open = false
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNodeWithText("Discard").assertDoesNotExist()
+        val spot = Offset(60f, 60f)
+        tap(spot)
+        compose.mainClock.advanceTimeBy(200)
+        tap(spot)
+        // A finger that is still down when the time is over does not count either.
+        compose.onNode(isRoot()).performTouchInput { down(spot) }
+        compose.mainClock.advanceTimeBy(200)
+        compose.onNode(isRoot()).performTouchInput { up() }
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(0, behind)
+        tap(spot)
+        assertEquals(1, behind)
+    }
+
     @Test
     fun aQuestionHidesTheKeyboard() = hidesTheKeyboard {
         PixelDialog("Discard workout?", "Every ticked set is lost.", "Discard", {}, "Keep", {})

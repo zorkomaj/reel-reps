@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -290,12 +291,15 @@ private fun RemovalDialog(
         )
         is Open.RemoveExercise -> {
             val loggedSets = block.sets.count { it.done }
-            RemoveExerciseDialog(
-                name = block.name,
-                loggedSets = loggedSets,
-                onRemove = { onRemove(Confirmed.Exercise(loggedSets)) },
-                onDismiss = onClose,
-            )
+            // A tick that comes in late makes this another question, which takes no taps at first either.
+            key(loggedSets) {
+                RemoveExerciseDialog(
+                    name = block.name,
+                    loggedSets = loggedSets,
+                    onRemove = { onRemove(Confirmed.Exercise(loggedSets)) },
+                    onDismiss = onClose,
+                )
+            }
         }
     }
 }

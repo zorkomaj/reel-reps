@@ -18,6 +18,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,11 +36,17 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-/** How long a question takes no taps after it has come up. */
+/**
+ * How long a question takes no taps after it has come up, nor the screen behind an overlay after that
+ * has closed: the second tap of a double tap is not meant for what the first one brought up.
+ */
 private const val DEAF_MS = 350
 
 private class Overlays {
     val open = mutableStateListOf<@Composable () -> Unit>()
+
+    /** How many have closed so far. */
+    var closed by mutableIntStateOf(0)
 }
 
 private val LocalOverlays = staticCompositionLocalOf<Overlays> { error("No PixelOverlayHost") }
@@ -47,6 +54,7 @@ private val LocalOverlays = staticCompositionLocalOf<Overlays> { error("No Pixel
 /**
  * Wraps the whole app, inside [PixelGridProvider]. Dialogs opened anywhere in [content] are drawn
  * here, over everything else, so that they cover the bottom bar and both system bar areas as well.
+ * When one closes, [content] takes no taps for the next [DEAF_MS] milliseconds.
  */
 @Composable
 fun PixelOverlayHost(content: @Composable () -> Unit) {
@@ -55,7 +63,8 @@ fun PixelOverlayHost(content: @Composable () -> Unit) {
     val behind = if (overlays.open.isEmpty()) Modifier else Modifier.clearAndSetSemantics {}
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalOverlays provides overlays) {
-            Box(Modifier.fillMaxSize().then(behind)) { content() }
+            val deaf = if (overlays.closed == 0) Modifier else key(overlays.closed) { Modifier.noTapsAtFirst() }
+            Box(Modifier.fillMaxSize().then(deaf).then(behind)) { content() }
         }
         overlays.open.forEach { overlay -> key(overlay) { overlay() } }
     }
@@ -69,7 +78,10 @@ internal fun PixelOverlay(content: @Composable () -> Unit) {
     DisposableEffect(overlays) {
         val overlay: @Composable () -> Unit = { current.value() }
         overlays.open.add(overlay)
-        onDispose { overlays.open.remove(overlay) }
+        onDispose {
+            overlays.open.remove(overlay)
+            overlays.closed++
+        }
     }
 }
 
@@ -136,7 +148,7 @@ private fun DialogPlate(
     }
 }
 
-/** The second tap of a double tap must not answer a question that the first one brought up. */
+/** Takes no taps in the first [DEAF_MS] milliseconds. */
 @Composable
 private fun Modifier.noTapsAtFirst(): Modifier {
     var ready by remember { mutableStateOf(false) }
@@ -146,7 +158,7 @@ private fun Modifier.noTapsAtFirst(): Modifier {
         ready = true
     }
     if (ready) return this
-    // Used up before the buttons see it, and never passed on to what lies behind the plate.
+    // Used up before the buttons see it, and never passed on to what lies behind.
     return pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
@@ -154,13 +166,15 @@ private fun Modifier.noTapsAtFirst(): Modifier {
     }
 }
 
-/** A choice between [options], one button below the other. Otherwise like [PixelDialog]. */
+/** A choice between [options], or none, one button below the other. Otherwise like [PixelDialog]. */
 @Composable
 fun PixelMenu(title: String, options: List<Pair<String, () -> Unit>>, dismissText: String, onDismiss: () -> Unit) {
     PixelOverlay {
         TitledPlate(title, onDismiss) {
-            for ((text, onClick) in options + (dismissText to onDismiss)) {
-                PixelButton(text, onClick, Modifier.fillMaxWidth().padding(top = 18.dp))
+            Column(Modifier.noTapsAtFirst()) {
+                for ((text, onClick) in options + (dismissText to onDismiss)) {
+                    PixelButton(text, onClick, Modifier.fillMaxWidth().padding(top = 18.dp))
+                }
             }
         }
     }

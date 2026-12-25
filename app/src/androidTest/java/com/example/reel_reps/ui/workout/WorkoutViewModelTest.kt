@@ -419,8 +419,7 @@ class WorkoutViewModelTest {
             { setId, _ -> edit(setId, null, null, null) },
             { setId, _ -> edit(setId, 99.0, 9, null) },
             { setId, _ -> toggleWarmup(setId) },
-            { setId, _ -> removeSet(setId) },
-            { setId, _ -> removeSet(setId, Confirmed.LoggedSet) },
+            // The only answer that could remove it: the finish left the exercise with this one set.
             { setId, _ -> removeSet(setId, Confirmed.Exercise(loggedSets = 1)) },
             { _, entryId -> setNote(entryId, "late") },
             { _, entryId -> addSet(entryId) },
@@ -461,7 +460,7 @@ class WorkoutViewModelTest {
         viewModel.untick(setId)
         viewModel.addSet(entryId)
         viewModel.swap(entryId, exercise("Squat"))
-        viewModel.removeSet(setId, Confirmed.LoggedSet)
+        viewModel.removeSet(setId, Confirmed.Exercise(loggedSets = 1))
         viewModel.finish() // waits for all of them
 
         assertEquals(finished, workouts.get(state.workoutId))
