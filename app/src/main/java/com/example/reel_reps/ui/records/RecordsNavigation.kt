@@ -8,6 +8,10 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.example.reel_reps.AppContainer
+import com.example.reel_reps.ui.history.HistoryList
+import com.example.reel_reps.ui.history.HistoryViewModel
+import com.example.reel_reps.ui.history.WorkoutDetailScreen
+import com.example.reel_reps.ui.history.WorkoutDetailViewModel
 import kotlinx.serialization.Serializable
 
 /** [history] opens the History side of the switch. */
@@ -15,9 +19,11 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class ExerciseRecordsRoute(val exerciseId: String)
 
+@Serializable data class WorkoutDetailRoute(val workoutId: Long)
+
 /** The Records tab stays selected on the pages opened from it. */
 fun NavDestination.isInRecords(): Boolean =
-    hasRoute(RecordsRoute::class) || hasRoute(ExerciseRecordsRoute::class)
+    hasRoute(RecordsRoute::class) || hasRoute(ExerciseRecordsRoute::class) || hasRoute(WorkoutDetailRoute::class)
 
 /** The Records screen and the pages opened from it, through [openPage]. */
 fun NavGraphBuilder.recordsScreens(
@@ -31,6 +37,10 @@ fun NavGraphBuilder.recordsScreens(
             onOpenExercise = { openPage(ExerciseRecordsRoute(it)) },
             startWithHistory = entry.toRoute<RecordsRoute>().history,
         ) {
+            HistoryList(
+                vm = viewModel(factory = HistoryViewModel.factory(container)),
+                onOpen = { openPage(WorkoutDetailRoute(it)) },
+            )
         }
     }
     composable<ExerciseRecordsRoute> { entry ->
@@ -39,6 +49,13 @@ fun NavGraphBuilder.recordsScreens(
             vm = viewModel(factory = ExerciseRecordsViewModel.factory(container, exerciseId, System::currentTimeMillis)),
             // By name, so that a second tap on its way out closes nothing else.
             onBack = { navController.popBackStack<ExerciseRecordsRoute>(inclusive = true) },
+        )
+    }
+    composable<WorkoutDetailRoute> { entry ->
+        val workoutId = entry.toRoute<WorkoutDetailRoute>().workoutId
+        WorkoutDetailScreen(
+            vm = viewModel(factory = WorkoutDetailViewModel.factory(container, workoutId)),
+            onBack = { navController.popBackStack<WorkoutDetailRoute>(inclusive = true) },
         )
     }
 }

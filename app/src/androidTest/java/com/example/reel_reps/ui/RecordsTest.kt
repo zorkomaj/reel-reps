@@ -150,6 +150,21 @@ class RecordsTest {
         compose.waitFor(hasText("Nothing logged yet"))
     }
 
+    @Test
+    fun theSwitchChangesTheContentAndKeepsTheTab() {
+        log(2, exercise("Bench", MuscleGroup.CHEST) to listOf(kg(45.0, 10)))
+        compose.showRecords(container)
+        compose.waitFor(hasText("Bench"))
+        compose.onNode(choice("Records")).assertIsSelected()
+        compose.onNode(choice("History")).performClick()
+        compose.waitFor(hasText("Session"))
+        compose.onNode(choice("History")).assertIsSelected()
+        compose.onNodeWithText("Bench").assertDoesNotExist()
+        compose.onNode(isRecordsTab).assertIsSelected()
+        compose.onNode(choice("Records")).performClick()
+        compose.waitFor(hasText("Bench"))
+    }
+
     private val isRecordsTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText("Records")
 
     @Test

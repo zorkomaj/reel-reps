@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import com.example.reel_reps.ui.pixel.Dest
 import com.example.reel_reps.ui.records.ExerciseRecordsRoute
+import com.example.reel_reps.ui.records.RecordsRoute
+import com.example.reel_reps.ui.records.WorkoutDetailRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -28,7 +30,7 @@ object DemoMode {
                 "workout", "workout-rest", "workout-kinds" -> Dest.WORKOUT
                 "journal" -> Dest.JOURNAL
                 "tank" -> Dest.AQUARIUM
-                "records", "exercise-records" -> Dest.RECORDS
+                "records", "exercise-records", "workout-detail" -> Dest.RECORDS
                 else -> Dest.TODAY
             },
             sheet = when (value) {
@@ -44,12 +46,14 @@ object DemoMode {
                         "workout", "workout-rest" -> DemoWorkouts.pushDay(it)
                         "workout-kinds" -> DemoWorkouts.otherKinds(it)
                         "records" -> DemoRecords.sample(it)
-                        "exercise-records" -> DemoRecords.sampleAndMixedDay(it)
+                        "exercise-records", "history", "workout-detail" -> DemoRecords.sampleAndMixedDay(it)
                     }
                 }
             },
             openPage = when (value) {
                 "exercise-records" -> ({ ExerciseRecordsRoute(DemoRecords.LAT_PULLDOWN) })
+                "history" -> ({ RecordsRoute(history = true) })
+                "workout-detail" -> ({ WorkoutDetailRoute(DemoRecords.newestWorkout(it)) })
                 else -> null
             },
         )

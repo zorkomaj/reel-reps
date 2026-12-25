@@ -62,6 +62,11 @@ fun ShellRule.showRecords(container: AppContainer) {
     waitFor(choice("History"))
 }
 
+fun ShellRule.showHistory(container: AppContainer) {
+    showRecords(container)
+    onNode(choice("History")).performClick()
+}
+
 fun ShellRule.count(matcher: SemanticsMatcher) = onAllNodes(matcher).fetchSemanticsNodes().size
 
 fun ShellRule.waitFor(matcher: SemanticsMatcher) = waitUntil(10_000) { count(matcher) > 0 }

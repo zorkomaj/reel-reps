@@ -7,6 +7,7 @@ import android.os.SystemClock
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -263,11 +264,15 @@ class DemoModeTest {
 
     @Test
     fun everyRecordsPageOpensUnderItsTab() {
-        for ((demo, title) in listOf("exercise-records" to "Lat Pulldown (Cable)")) {
+        val pages = listOf(
+            "exercise-records" to "Lat Pulldown (Cable)", "history" to "Records", "workout-detail" to "Full body",
+        )
+        for ((demo, title) in pages) {
             launch(demo).use {
                 waitForCentreButton("Start workout")
                 compose.waitUntil(20_000) { signs() == listOf(title) }
                 assertEquals("selected for $demo", listOf("Records"), selectedDestinations())
+                if (demo == "history") compose.waitUntil(20_000) { "Full body" in texts(hasClickAction()) }
             }
         }
     }
