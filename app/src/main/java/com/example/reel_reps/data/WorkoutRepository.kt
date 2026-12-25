@@ -32,6 +32,9 @@ class WorkoutRepository(private val db: AppDatabase) {
 
     suspend fun get(workoutId: Long): WorkoutWithExercises? = dao.get(workoutId)?.sorted()
 
+    /** Null once the workout is deleted. */
+    fun observe(workoutId: Long): Flow<WorkoutWithExercises?> = dao.observe(workoutId).map { it?.sorted() }
+
     /** Every workout, the one in progress included, in the order they were added. */
     suspend fun all(): List<WorkoutWithExercises> = dao.all().map { it.sorted() }
 
@@ -88,6 +91,18 @@ class WorkoutRepository(private val db: AppDatabase) {
             }
         }
         dao.insertSets(listOf(set)).single()
+    }
+
+    /**
+     * For a finished workout: adds a done copy of the exercise's last normal set, or of its last warm-up
+     * as a normal set. It is dated like the set it copies, because it was done in that workout, not now.
+     */
+    suspend fun addDoneSet(workoutExerciseId: Long) = db.withTransaction {
+        val sets = dao.sets(workoutExerciseId)
+        val copied = sets.lastOrNull { it.type == SetType.NORMAL } ?: sets.lastOrNull()
+        if (copied != null) {
+            dao.insertSets(listOf(copied.copy(id = 0, position = sets.last().position + 1, type = SetType.NORMAL)))
+        }
     }
 
     /** Returns whether the set still exists. */

@@ -43,6 +43,17 @@ internal object DemoWorkouts {
         container.workoutWrites.addAndAwait { timer.start(MOCKUP_REST_SEC, exercise.entry.id, set.id, tickedAtMs) }
     }
 
+    /** The same with every set done, the first one like in the mockup's rest, and finished. */
+    suspend fun pushDayFinished(container: AppContainer) {
+        pushDay(container)
+        val workout = container.workouts.observeInProgress().first()!!
+        val now = System.currentTimeMillis()
+        val sets = workout.exercises.flatMap { it.sets }
+        container.workouts.updateSet(sets.first().id, 45.0, 11, null)
+        for (set in sets) container.workouts.setDone(set.id, now)
+        container.workouts.finish(workout.workout.id, now)
+    }
+
     /** One exercise of every kind the mockup does not show. A warm-up and a few sets are ticked. */
     suspend fun otherKinds(container: AppContainer) {
         val pullUps = listOf(

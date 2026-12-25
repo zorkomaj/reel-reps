@@ -111,6 +111,15 @@ fun RemoveExerciseDialog(name: String, loggedSets: Int, onRemove: () -> Unit, on
     onDismiss = onDismiss,
 )
 
+/** Instead of a question, when nothing would be left of a finished workout. */
+@Composable
+fun LastSetDialog(onDismiss: () -> Unit) = PixelMenu(
+    title = "Delete the workout from its page instead.",
+    options = emptyList(),
+    dismissText = "OK",
+    onDismiss = onDismiss,
+)
+
 @Composable
 fun NotSavedDialog(onDismiss: () -> Unit) = PixelMenu(
     title = "Could not save. Try again.",

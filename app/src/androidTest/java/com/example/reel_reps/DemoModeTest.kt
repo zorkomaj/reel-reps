@@ -338,6 +338,17 @@ class DemoModeTest {
         }
     }
 
+    /** Its exercises are headings too, as on the workout screen. */
+    @Test
+    fun theEditModeOpensUnderRecords() {
+        launch("history-edit").use {
+            waitForCentreButton("Start workout")
+            compose.waitUntil(20_000) { "Push day" in signs() }
+            compose.waitUntil(20_000) { compose.onAllNodesWithText("+ Add set").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(listOf("Records"), selectedDestinations())
+        }
+    }
+
     @Test
     fun theKitIsShownInPlaceOfTheApp() {
         for ((demo, text) in listOf("kit" to "Small text on a plate", "kit-dialog" to "Discard this workout?")) {

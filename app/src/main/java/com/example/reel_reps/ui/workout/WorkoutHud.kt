@@ -31,9 +31,27 @@ private const val GAP = 2f
 private val CELL_WIDTHS = SHARES.map { it / SHARES.sum() * (PixelGrid.COLUMN_UNITS - GAP * (SHARES.size - 1)) }
 private val CELL_LEFTS = CELL_WIDTHS.indices.map { i -> CELL_WIDTHS.take(i).sum() + GAP * i }
 
-/** Time, volume, sets and XP. The two outer cells reach the window's edges. */
+/** Time, volume, sets and XP. */
 @Composable
-fun WorkoutHud(startedAtMs: Long, volumeKg: Double, doneSets: Int, totalSets: Int, xp: Int) {
+fun WorkoutHud(startedAtMs: Long, volumeKg: Double, doneSets: Int, totalSets: Int, xp: Int) = Cells {
+    Cell(0, "Time") { key(startedAtMs) { elapsedTextSince(startedAtMs).value } }
+    Cell(1, "Volume") { volumeText(volumeKg) }
+    Cell(2, "Sets") { "$doneSets / $totalSets" }
+    Cell(3, "XP") { "$xp" }
+}
+
+/** The same strip for a finished workout, where no clock runs and nothing is earned any more. */
+@Composable
+fun FinishedWorkoutHud(date: String, volumeKg: Double, sets: Int, duration: String) = Cells {
+    Cell(0, "Date") { date }
+    Cell(1, "Volume") { volumeText(volumeKg) }
+    Cell(2, "Sets") { "$sets" }
+    Cell(3, "Time") { duration }
+}
+
+/** The grounds of the four cells. The two outer ones reach the window's edges. */
+@Composable
+private fun Cells(content: @Composable () -> Unit) {
     val metrics = LocalPixelMetrics.current
     Box(
         Modifier
@@ -52,12 +70,7 @@ fun WorkoutHud(startedAtMs: Long, volumeKg: Double, doneSets: Int, totalSets: In
                 }
             },
     ) {
-        Box(Modifier.artColumn()) {
-            Cell(0, "Time") { key(startedAtMs) { elapsedTextSince(startedAtMs).value } }
-            Cell(1, "Volume") { volumeText(volumeKg) }
-            Cell(2, "Sets") { "$doneSets / $totalSets" }
-            Cell(3, "XP") { "$xp" }
-        }
+        Box(Modifier.artColumn()) { content() }
     }
 }
 

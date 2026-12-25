@@ -148,16 +148,33 @@ private fun DialogPlate(
     }
 }
 
+/** Shut for the first [DEAF_MS] milliseconds, and again after each [once]. */
+internal class TapGate {
+    var open by mutableStateOf(false)
+        internal set
+
+    /** For a button that moves away under the finger, or must not do its work twice. */
+    fun once(action: () -> Unit) {
+        if (!open) return
+        open = false
+        action()
+    }
+}
+
 /** Takes no taps in the first [DEAF_MS] milliseconds. */
 @Composable
-private fun Modifier.noTapsAtFirst(): Modifier {
-    var ready by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        val shownMs = withFrameMillis { it }
-        while (withFrameMillis { it } - shownMs < DEAF_MS) Unit
-        ready = true
+internal fun Modifier.noTapsAtFirst(): Modifier = noTapsWhileShut(remember { TapGate() })
+
+/** Opens [gate] when its time has come. */
+@Composable
+internal fun Modifier.noTapsWhileShut(gate: TapGate): Modifier {
+    LaunchedEffect(gate, gate.open) {
+        if (gate.open) return@LaunchedEffect
+        val shutMs = withFrameMillis { it }
+        while (withFrameMillis { it } - shutMs < DEAF_MS) Unit
+        gate.open = true
     }
-    if (ready) return this
+    if (gate.open) return this
     // Used up before the buttons see it, and never passed on to what lies behind.
     return pointerInput(Unit) {
         awaitPointerEventScope {

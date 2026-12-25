@@ -42,7 +42,7 @@ open class AppContainer(
     /** Work that lives as long as the process, off the main thread: writes outlive their screen. */
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** Every change to the workout in progress goes through this one queue, so that order is kept. */
+    /** Every change to a workout, in progress or finished, goes through this one queue, so that order is kept. */
     val workoutWrites by lazy { WriteQueue(applicationScope) }
 
     val exercises by lazy { ExerciseRepository(database) }

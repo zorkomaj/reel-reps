@@ -146,6 +146,10 @@ interface WorkoutDao {
     @Query("SELECT * FROM workout WHERE id = :id")
     suspend fun get(id: Long): WorkoutWithExercises?
 
+    @Transaction
+    @Query("SELECT * FROM workout WHERE id = :id")
+    fun observe(id: Long): Flow<WorkoutWithExercises?>
+
     /** Oldest row first. */
     @Transaction
     @Query("SELECT * FROM workout ORDER BY id")

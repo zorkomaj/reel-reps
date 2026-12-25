@@ -3,6 +3,7 @@ package com.example.reel_reps
 import android.content.Context
 import android.content.Intent
 import com.example.reel_reps.ui.pixel.Dest
+import com.example.reel_reps.ui.records.EditWorkoutRoute
 import com.example.reel_reps.ui.records.ExerciseRecordsRoute
 import com.example.reel_reps.ui.records.RecordsRoute
 import com.example.reel_reps.ui.records.WorkoutDetailRoute
@@ -36,7 +37,7 @@ object DemoMode {
                 "workout", "workout-rest", "workout-kinds" -> Dest.WORKOUT
                 "journal" -> Dest.JOURNAL
                 "tank" -> Dest.AQUARIUM
-                "records", "exercise-records", "workout-detail" -> Dest.RECORDS
+                "records", "exercise-records", "workout-detail", "history-edit" -> Dest.RECORDS
                 else -> Dest.TODAY
             },
             sheet = when (value) {
@@ -52,6 +53,7 @@ object DemoMode {
                         "workout" -> DemoWorkouts.pushDay(it)
                         "workout-rest" -> DemoWorkouts.pushDayResting(it)
                         "workout-kinds" -> DemoWorkouts.otherKinds(it)
+                        "history-edit" -> DemoWorkouts.pushDayFinished(it)
                         "records" -> DemoRecords.sample(it)
                         "exercise-records", "history", "workout-detail" -> DemoRecords.sampleAndMixedDay(it)
                         "backup", "export" -> DemoRecords.sample(it)
@@ -73,6 +75,7 @@ object DemoMode {
                 "exercise-records" -> ({ ExerciseRecordsRoute(DemoRecords.LAT_PULLDOWN) })
                 "history" -> ({ RecordsRoute(history = true) })
                 "workout-detail" -> ({ WorkoutDetailRoute(DemoRecords.newestWorkout(it)) })
+                "history-edit" -> ({ EditWorkoutRoute(DemoRecords.newestWorkout(it)) })
                 else -> null
             },
         )

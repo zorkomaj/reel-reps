@@ -129,6 +129,36 @@ class WorkoutUiStateTest {
         assertNull(blocks[1].lastBest)
     }
 
+    /** With the same history, the sets of a workout in progress would be records. */
+    @Test
+    fun aFinishedWorkoutHasNoOutcomes() {
+        val history = List(2) { normalSession(it + 1L, START - (it + 1) * DAY_MS, 40.0, 5) }
+        val state = finished(exercise("bench", set(true), set(true)), history)
+        assertEquals(listOf(null to 0, null to 0), state.exercises.single().sets.map { it.outcome to it.xp })
+        assertEquals(0, state.xp)
+        assertEquals(500.0, state.volumeKg, 0.0)
+        assertEquals(2, state.doneSets)
+        assertEquals(List(2) { kg(40.0, 5) }, state.exercises.single().sets.map { it.previous })
+    }
+
+    /** What was lifted later was not the previous value then. */
+    @Test
+    fun previousOfAFinishedWorkoutIsFromBeforeIt() {
+        val history = listOf(
+            normalSession(3, START + 7 * DAY_MS, 90.0, 5),
+            normalSession(1, START - DAY_MS, 40.0, 5),
+        )
+        val block = finished(exercise("bench", set(true)), history).exercises.single()
+        assertEquals(kg(40.0, 5), block.sets.single().previous)
+        assertEquals(LastBest(sets = 1, best = kg(40.0, 5)), block.lastBest)
+    }
+
+    private fun finished(exercise: WorkoutExerciseWithSets, history: List<Session>) = finishedWorkoutUiState(
+        WorkoutWithExercises(WorkoutEntity(id = 99, title = "Push", startedAtMs = START), listOf(exercise)),
+        mapOf(exercise.exercise.id to history),
+        askValueSetId = null,
+    )
+
     private fun state(
         vararg exercises: WorkoutExerciseWithSets,
         history: Map<String, List<Session>> = emptyMap(),

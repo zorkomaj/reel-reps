@@ -63,6 +63,24 @@ class TickRuleTest {
         assertLacks(SetPerf(SetKind.TIMED, durationSec = 40))
     }
 
+    @Test
+    fun aLoggedSetKeepsTheValuesItNeeds() {
+        val logged = SetPerf(SetKind.WEIGHT_REPS, 45.0, 10)
+        assertTrue(logged.mayBecome(logged.copy(weightKg = 50.0)))
+        assertFalse(logged.mayBecome(logged.copy(reps = 0)))
+        assertFalse(logged.mayBecome(logged.copy(weightKg = null)))
+    }
+
+    /** An import can bring a set without values. They are entered one after the other. */
+    @Test
+    fun aLoggedSetWithoutValuesIsFilledInOneByOne() {
+        val empty = SetPerf(SetKind.WEIGHT_REPS)
+        val half = SetPerf(SetKind.WEIGHT_REPS, weightKg = 40.0)
+        assertTrue(empty.mayBecome(half))
+        assertTrue(half.mayBecome(half.copy(reps = 9)))
+        assertFalse(half.mayBecome(empty))
+    }
+
     private fun assertLacks(perf: SetPerf, vararg fields: SetField) {
         assertEquals("$perf", fields.toList(), SetField.entries.filter(perf::lacks))
         assertEquals("$perf", fields.isEmpty(), perf.canBeTicked())

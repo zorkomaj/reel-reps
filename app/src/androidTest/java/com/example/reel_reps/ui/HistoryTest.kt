@@ -106,7 +106,7 @@ class HistoryTest {
         compose.onNode(hasText("Set 1") and hasText("45 × 10")).assertExists()
         compose.onNode(hasText("Set 2") and hasText("47.5 × 8")).assertExists()
         compose.scrollTo(hasText("Set 1") and hasText("40 s"))
-        for (absent in listOf("Edit", "XP", "Done")) compose.onNodeWithText(absent, substring = true).assertDoesNotExist()
+        for (absent in listOf("XP", "Done")) compose.onNodeWithText(absent, substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -177,7 +177,7 @@ class HistoryTest {
         compose.assertGoesDownWhilePressed("Push day", arrow = Pal.sand)
     }
 
-    /** Through the repository: there is no screen yet that edits a finished workout. */
+    /** Through the repository. [EditWorkoutTest] does it on the screen. */
     @Test
     fun editedWorkoutChangesPreviousForTheNextSession() = runBlocking {
         val id = container.logWorkout("Push day", now - 2 * DAY_MS, bench to listOf(kg(45.0, 10), kg(45.0, 9)))

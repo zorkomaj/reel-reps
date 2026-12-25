@@ -51,7 +51,7 @@ data class ExerciseBlock(
     val lastBest: LastBest?,
 )
 
-/** The workout in progress. Warm-ups count in none of the totals. */
+/** A workout, in progress or finished. Warm-ups count in none of the totals. */
 data class WorkoutUiState(
     val workoutId: Long,
     val title: String,
@@ -85,6 +85,9 @@ enum class Removal {
 
     /** Nothing was removed: [Confirmed.Exercise] is needed. */
     AskAboutExercise,
+
+    /** Nothing was removed, and will not be: a finished workout is deleted as a whole, not emptied. */
+    LastOfWorkout,
 
     /** Nothing was removed, because what was confirmed is not so any more. It may be tried without. */
     Changed,
@@ -126,6 +129,23 @@ fun workoutUiState(
         exercises = blocks,
         currentIndex = if (firstOpen >= 0) firstOpen else blocks.lastIndex.coerceAtLeast(0),
         askValueSetId = askValueSetId?.takeIf { asked -> sets.any { (set, _) -> set.id == asked } },
+    )
+}
+
+/**
+ * The same for a finished workout that is being edited. Its sets are not news, so they have no outcome.
+ * [history] may hold sessions that came later; they were nobody's previous ones then.
+ */
+fun finishedWorkoutUiState(
+    workout: WorkoutWithExercises,
+    history: Map<String, List<Session>>,
+    askValueSetId: Long?,
+): WorkoutUiState {
+    val earlier = history.mapValues { (_, sessions) -> sessions.filter { it.endedAtMs <= workout.workout.startedAtMs } }
+    val state = workoutUiState(workout, earlier, askValueSetId)
+    return state.copy(
+        xp = 0,
+        exercises = state.exercises.map { block -> block.copy(sets = block.sets.map { it.copy(outcome = null, xp = 0) }) },
     )
 }
 

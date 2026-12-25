@@ -6,14 +6,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.reel_reps.AppContainer
-import com.example.reel_reps.core.logging.SetPerf
 import com.example.reel_reps.core.logging.SetType
 import com.example.reel_reps.core.rest.RestState
 import com.example.reel_reps.data.ExerciseRepository
 import com.example.reel_reps.data.WorkoutRepository
 import com.example.reel_reps.data.WriteQueue
-import com.example.reel_reps.data.db.SetEntryEntity
-import com.example.reel_reps.data.db.WorkoutExerciseWithSets
 import com.example.reel_reps.data.db.WorkoutWithExercises
 import com.example.reel_reps.rest.RestTimer
 import kotlinx.coroutines.Dispatchers
@@ -41,8 +38,8 @@ class WorkoutViewModel(
     private val writes: WriteQueue,
     private val restTimer: RestTimer,
     private val clock: () -> Long,
-) : ViewModel() {
-    private val askValueSetId = MutableStateFlow<Long?>(null)
+) : ViewModel(), SetChanges {
+    private val sets = SetWrites(workouts, writes, ::inProgress)
 
     private val _state = MutableStateFlow<WorkoutUiState?>(null)
     private val _ready = MutableStateFlow(false)
@@ -69,7 +66,7 @@ class WorkoutViewModel(
         // so the history read with it is never out of date.
         val withHistory = workouts.observeInProgress().map { workout -> workout?.let { it to historyOf(it) } }
         viewModelScope.launch {
-            combine(withHistory, askValueSetId) { current, asked ->
+            combine(withHistory, sets.askValueSetId) { current, asked ->
                 current?.let { (workout, history) -> workoutUiState(workout, history, asked) }
             }.flowOn(Dispatchers.Default).collect {
                 _state.value = it
@@ -90,12 +87,12 @@ class WorkoutViewModel(
      */
     fun tick(setId: Long) {
         val now = clock()
-        writeToSet(setId) { set, exercise ->
+        sets.toSet(setId) { set, exercise ->
             when {
                 set.doneAtMs != null -> Unit // a second tap keeps the time of the first
-                !set.perf(exercise.exercise.kind).canBeTicked() -> askValueSetId.value = setId
+                !set.perf(exercise.exercise.kind).canBeTicked() -> sets.askFor(setId)
                 workouts.setDone(setId, now) -> {
-                    stopAsking(setId)
+                    sets.stopAsking(setId)
                     if (restTimer.start(exercise.exercise.restSec, exercise.entry.id, setId, now)) _restStarts.tryEmit(Unit)
                 }
             }
@@ -103,78 +100,36 @@ class WorkoutViewModel(
     }
 
     /** Ends the rest that the set's tick started. A rest after another set goes on. */
-    fun untick(setId: Long) = writeToSet(setId) { _, _ ->
+    fun untick(setId: Long) = sets.toSet(setId) { _, _ ->
         workouts.setDone(setId, null)
         restTimer.cancelAfter(setId)
     }
 
-    /**
-     * Replaces all three values. A done set stays done and must stay loggable: values that could not
-     * be ticked are refused like in [tick], and the logged ones are kept.
-     */
-    fun edit(setId: Long, weightKg: Double?, reps: Int?, durationSec: Int?) = writeToSet(setId) { set, exercise ->
-        if (set.doneAtMs != null && !SetPerf(exercise.exercise.kind, weightKg, reps, durationSec).canBeTicked()) {
-            askValueSetId.value = setId
-        } else {
-            workouts.updateSet(setId, weightKg, reps, durationSec)
-            stopAsking(setId)
-        }
-    }
+    override fun edit(setId: Long, weightKg: Double?, reps: Int?, durationSec: Int?) =
+        sets.edit(setId, weightKg, reps, durationSec)
 
-    fun toggleWarmup(setId: Long) = writeToSet(setId) { set, _ ->
-        workouts.setType(setId, if (set.type == SetType.WARMUP) SetType.NORMAL else SetType.WARMUP)
-    }
+    override fun toggleWarmup(setId: Long) = sets.toggleWarmup(setId)
 
     // New sets are filled in as of the start of the workout, like the previous values in [state].
 
-    fun addSet(workoutExerciseId: Long) = writeToExercise(workoutExerciseId) {
+    override fun addSet(workoutExerciseId: Long) = sets.toExercise(workoutExerciseId) {
         workouts.addSet(workoutExerciseId, SetType.NORMAL, it.workout.startedAtMs)
     }
 
-    fun addExercise(exerciseId: String) = writeToWorkout {
+    fun addExercise(exerciseId: String) = sets.toWorkout {
         workouts.addExercise(it.workout.id, exerciseId, it.workout.startedAtMs)
     }
 
     /** Ticked sets stay with the old exercise. */
-    fun swap(workoutExerciseId: Long, exerciseId: String) = writeToExercise(workoutExerciseId) {
+    fun swap(workoutExerciseId: Long, exerciseId: String) = sets.toExercise(workoutExerciseId) {
         workouts.swapExercise(workoutExerciseId, exerciseId, it.workout.startedAtMs)
     }
 
-    /**
-     * Removes a set, or with [Confirmed.Exercise] the exercise it is the last set of. Decided when its
-     * turn comes, by what the database holds then: a tick made just before counts, and nothing that
-     * needs a question goes unless [confirmed] is the answer to that very question. Ends the rest
-     * that the set's tick started.
-     */
-    suspend fun removeSet(setId: Long, confirmed: Confirmed? = null): Removal = writes.addAndAwait {
-        val exercise = inProgress()?.exercises?.find { item -> item.sets.any { it.id == setId } }
-            ?: return@addAndAwait Removal.Removed
-        val loggedSets = exercise.sets.count { it.doneAtMs != null }
-        val needed = when {
-            exercise.sets.size == 1 -> Confirmed.Exercise(loggedSets)
-            exercise.sets.first { it.id == setId }.doneAtMs != null -> Confirmed.LoggedSet
-            else -> null
-        }
-        when {
-            confirmed != needed -> when (needed) {
-                null -> Removal.Changed
-                Confirmed.LoggedSet -> Removal.AskAboutLoggedSet
-                is Confirmed.Exercise -> Removal.AskAboutExercise
-            }
-            needed is Confirmed.Exercise -> {
-                workouts.removeExercise(exercise.entry.id)
-                restTimer.cancelAfter(setId)
-                Removal.Removed
-            }
-            else -> {
-                workouts.removeSet(setId)
-                restTimer.cancelAfter(setId)
-                Removal.Removed
-            }
-        }
-    }
+    /** Ends the rest that the set's tick started, in the same turn of the queue. */
+    override suspend fun removeSet(setId: Long, confirmed: Confirmed?): Removal =
+        sets.removeSet(setId, confirmed, keepOne = false, afterRemoval = restTimer::cancelAfter)
 
-    fun setNote(workoutExerciseId: Long, note: String) = writeToExercise(workoutExerciseId) {
+    fun setNote(workoutExerciseId: Long, note: String) = sets.toExercise(workoutExerciseId) {
         workouts.setNote(workoutExerciseId, note)
     }
 
@@ -191,7 +146,7 @@ class WorkoutViewModel(
     fun notificationsAnswered() = restTimer.notificationsAnswered()
 
     /** Belongs to the exercise, so it is there again in the next workout. */
-    fun setSettingsNote(exerciseId: String, note: String) = writeToWorkout { workout ->
+    fun setSettingsNote(exerciseId: String, note: String) = sets.toWorkout { workout ->
         if (workout.exercises.any { it.exercise.id == exerciseId }) exercises.setSettingsNote(exerciseId, note)
     }
 
@@ -229,22 +184,6 @@ class WorkoutViewModel(
     private suspend fun historyOf(workout: WorkoutWithExercises) =
         workout.exercises.map { it.exercise.id }.distinct()
             .associateWith { workouts.history(it, excludingWorkoutId = workout.workout.id) }
-
-    private fun stopAsking(setId: Long) {
-        askValueSetId.compareAndSet(setId, null)
-    }
-
-    private fun writeToWorkout(block: suspend (WorkoutWithExercises) -> Unit) =
-        writes.add { inProgress()?.let { block(it) } }
-
-    private fun writeToExercise(workoutExerciseId: Long, block: suspend (WorkoutWithExercises) -> Unit) =
-        writeToWorkout { workout -> if (workout.exercises.any { it.entry.id == workoutExerciseId }) block(workout) }
-
-    private fun writeToSet(setId: Long, block: suspend (SetEntryEntity, WorkoutExerciseWithSets) -> Unit) =
-        writeToWorkout { workout ->
-            val exercise = workout.exercises.find { item -> item.sets.any { it.id == setId } }
-            if (exercise != null) block(exercise.sets.first { it.id == setId }, exercise)
-        }
 
     companion object {
         fun factory(container: AppContainer, clock: () -> Long): ViewModelProvider.Factory = viewModelFactory {

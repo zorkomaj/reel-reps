@@ -32,6 +32,7 @@ import com.example.reel_reps.ui.pixel.PixelPanel
 import com.example.reel_reps.ui.pixel.PixelText
 import com.example.reel_reps.ui.pixel.PixelType
 import com.example.reel_reps.ui.pixel.artColumn
+import com.example.reel_reps.ui.pixel.noTapsAtFirst
 import com.example.reel_reps.ui.records.LIST_BOTTOM
 import com.example.reel_reps.ui.records.LIST_TOP
 import com.example.reel_reps.ui.records.PLATE_SIDE
@@ -42,9 +43,9 @@ import com.example.reel_reps.ui.shell.ScreenFrame
 
 private enum class Question { SAVE, DELETE }
 
-/** A finished workout to read. [onBack] is also called once it is deleted. */
+/** A finished workout to read. [onEdit] opens its edit mode. [onBack] is also called once it is deleted. */
 @Composable
-fun WorkoutDetailScreen(vm: WorkoutDetailViewModel, onBack: () -> Unit) {
+fun WorkoutDetailScreen(vm: WorkoutDetailViewModel, onEdit: () -> Unit, onBack: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val saving by vm.saving.collectAsStateWithLifecycle()
     var question by remember { mutableStateOf<Question?>(null) }
@@ -52,7 +53,8 @@ fun WorkoutDetailScreen(vm: WorkoutDetailViewModel, onBack: () -> Unit) {
     ScreenFrame(
         title = state?.summary?.title.orEmpty(),
         stripe = AwningStripe.Records,
-        trailing = { BackButton(onBack) },
+        // At the same place as the one of the edit mode, which a double tap may have closed.
+        trailing = { Box(Modifier.noTapsAtFirst()) { BackButton(onBack) } },
         signMaxWidth = SIGN_BESIDE_BACK,
     ) {
         val workout = state ?: return@ScreenFrame
@@ -61,7 +63,7 @@ fun WorkoutDetailScreen(vm: WorkoutDetailViewModel, onBack: () -> Unit) {
                 WorkoutPlate(workout.summary, content = { Note(workout.note, Modifier.padding(horizontal = 10.dp)) })
             }
             items(workout.exercises, key = { it.id }) { ExercisePlate(it) }
-            item(key = "buttons") { Buttons(saving, onAsk = { question = it }) }
+            item(key = "buttons") { Buttons(saving, onEdit, onAsk = { question = it }) }
         }
     }
 
@@ -137,10 +139,11 @@ private fun SetLine(modifier: Modifier, content: @Composable () -> Unit) = Row(
 private fun Line(color: Color) = Spacer(Modifier.fillMaxWidth().height(2.dp).background(color))
 
 @Composable
-private fun Buttons(saving: RoutineSaving, onAsk: (Question) -> Unit) = Column(
+private fun Buttons(saving: RoutineSaving, onEdit: () -> Unit, onAsk: (Question) -> Unit) = Column(
     Modifier.artColumn().padding(horizontal = PLATE_SIDE.dp),
     verticalArrangement = Arrangement.spacedBy(18.dp),
 ) {
+    PixelButton("Edit", onEdit, Modifier.fillMaxWidth())
     PixelButton(
         if (saving == RoutineSaving.SAVED) "Saved as routine" else "Save as routine",
         { onAsk(Question.SAVE) },

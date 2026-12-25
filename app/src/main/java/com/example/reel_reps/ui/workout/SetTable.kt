@@ -59,7 +59,7 @@ private const val PREVIOUS_WIDTH = 82
 private const val REPS_WIDTH = 82
 private const val DONE_WIDTH = 56
 
-/** The table of one exercise: UI spec 2.7. [currentSetId] is the row in play, [askSetId] the one that lacks a value. */
+/** The table of one exercise: UI spec 2.7. [currentSetId] is the row in play, [askSetId] the one that lacks a value. Without [onTick] the ticks only show. */
 @Composable
 fun SetTable(
     kind: SetKind,
@@ -69,7 +69,7 @@ fun SetTable(
     askSetId: Long?,
     onOptions: (SetRow) -> Unit,
     onNumber: (SetRow, SetField) -> Unit,
-    onTick: (SetRow) -> Unit,
+    onTick: ((SetRow) -> Unit)?,
 ) = Column(Modifier.fillMaxWidth()) {
     TableHeadings(kind)
     for (set in sets) {
@@ -83,7 +83,7 @@ fun SetTable(
                 asked = set.id == askSetId,
                 onOptions = { onOptions(set) },
                 onNumber = { onNumber(set, it) },
-                onTick = { onTick(set) },
+                onTick = onTick?.let { { it(set) } },
             )
         }
     }
@@ -133,7 +133,7 @@ private fun SetTableRow(
     asked: Boolean,
     onOptions: () -> Unit,
     onNumber: (SetField) -> Unit,
-    onTick: () -> Unit,
+    onTick: (() -> Unit)?,
 ) {
     val record = set.outcome == Outcome.RECORD
     val ground = when {
@@ -223,9 +223,10 @@ private fun NumberBox(
 /**
  * UI spec 2.9. The button is 56 × 44 in a slot of 56 × 48, and its touch area reaches beyond the slot.
  * The row in play has the same white button as the ones below it: nothing looks done before it is.
+ * Without [onTick] it is as it is, and cannot be pressed.
  */
 @Composable
-private fun TickButton(set: SetRow, record: Boolean, onTick: () -> Unit) {
+private fun TickButton(set: SetRow, record: Boolean, onTick: (() -> Unit)?) {
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val focused by interactions.collectIsFocusedAsState()
@@ -239,7 +240,7 @@ private fun TickButton(set: SetRow, record: Boolean, onTick: () -> Unit) {
                     target.place(-4.dp.roundToPx(), -4.dp.roundToPx())
                 }
             }
-            .toggleable(set.done, interactions, indication = null, role = Role.Checkbox) { onTick() }
+            .toggleable(set.done, interactions, indication = null, enabled = onTick != null, role = Role.Checkbox) { onTick?.invoke() }
             .semantics { contentDescription = "Set ${set.label} done" }
             .padding(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 8.dp)
             .buttonFace(

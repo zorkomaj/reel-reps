@@ -12,6 +12,8 @@ import com.example.reel_reps.ui.history.HistoryList
 import com.example.reel_reps.ui.history.HistoryViewModel
 import com.example.reel_reps.ui.history.WorkoutDetailScreen
 import com.example.reel_reps.ui.history.WorkoutDetailViewModel
+import com.example.reel_reps.ui.workout.EditWorkoutScreen
+import com.example.reel_reps.ui.workout.EditWorkoutViewModel
 import kotlinx.serialization.Serializable
 
 /** [history] opens the History side of the switch. */
@@ -21,9 +23,12 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class WorkoutDetailRoute(val workoutId: Long)
 
+@Serializable data class EditWorkoutRoute(val workoutId: Long)
+
 /** The Records tab stays selected on the pages opened from it. */
 fun NavDestination.isInRecords(): Boolean =
-    hasRoute(RecordsRoute::class) || hasRoute(ExerciseRecordsRoute::class) || hasRoute(WorkoutDetailRoute::class)
+    hasRoute(RecordsRoute::class) || hasRoute(ExerciseRecordsRoute::class) ||
+        hasRoute(WorkoutDetailRoute::class) || hasRoute(EditWorkoutRoute::class)
 
 /** The Records screen and the pages opened from it, through [openPage]. */
 fun NavGraphBuilder.recordsScreens(
@@ -55,7 +60,15 @@ fun NavGraphBuilder.recordsScreens(
         val workoutId = entry.toRoute<WorkoutDetailRoute>().workoutId
         WorkoutDetailScreen(
             vm = viewModel(factory = WorkoutDetailViewModel.factory(container, workoutId)),
+            onEdit = { openPage(EditWorkoutRoute(workoutId)) },
             onBack = { navController.popBackStack<WorkoutDetailRoute>(inclusive = true) },
+        )
+    }
+    composable<EditWorkoutRoute> { entry ->
+        val workoutId = entry.toRoute<EditWorkoutRoute>().workoutId
+        EditWorkoutScreen(
+            vm = viewModel(factory = EditWorkoutViewModel.factory(container, workoutId)),
+            onBack = { navController.popBackStack<EditWorkoutRoute>(inclusive = true) },
         )
     }
 }

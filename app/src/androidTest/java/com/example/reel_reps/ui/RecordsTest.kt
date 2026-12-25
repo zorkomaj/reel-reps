@@ -192,7 +192,7 @@ class RecordsTest {
         compose.onNodeWithText("43.5 kg × 10").assertDoesNotExist()
     }
 
-    /** Through the repository: there is no screen yet that edits a finished workout. */
+    /** Through the repository. [EditWorkoutTest] does it on the screen. */
     @Test
     fun editingASetChangesTheRecord() {
         val bench = exercise("Bench", MuscleGroup.CHEST)

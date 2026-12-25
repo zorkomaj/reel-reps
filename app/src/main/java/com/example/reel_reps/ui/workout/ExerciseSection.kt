@@ -35,7 +35,10 @@ import com.example.reel_reps.ui.pixel.box
 import com.example.reel_reps.ui.pixel.insetFrame
 import com.example.reel_reps.ui.pixel.notchedOutline
 
-/** One exercise with its table: UI spec 3.2, from the thumbnail to the ink line under the buttons. */
+/**
+ * One exercise with its table: UI spec 3.2, from the thumbnail to the ink line under the buttons.
+ * What only a workout in progress offers is null for a finished one: [onTick], [onSettings] and [onSwap].
+ */
 @Composable
 fun ExerciseSection(
     block: ExerciseBlock,
@@ -43,10 +46,10 @@ fun ExerciseSection(
     askSetId: Long?,
     onOptions: (SetRow) -> Unit,
     onNumber: (SetRow, SetField) -> Unit,
-    onTick: (SetRow) -> Unit,
-    onSettings: () -> Unit,
+    onTick: ((SetRow) -> Unit)?,
+    onSettings: (() -> Unit)?,
     onAddSet: () -> Unit,
-    onSwap: () -> Unit,
+    onSwap: (() -> Unit)?,
 ) = Column(Modifier.fillMaxWidth().background(Pal.white)) {
     ExerciseHeader(block.name, block.group)
     InfoRow(block, onSettings)
@@ -57,7 +60,7 @@ fun ExerciseSection(
     ) {
         // "Swap machine" is wider than the usual padding allows on a phone like the owner's.
         PixelButton("+ Add set", onAddSet, Modifier.weight(1f), sidePadding = 4.dp)
-        PixelButton("Swap machine", onSwap, Modifier.weight(1f), sidePadding = 4.dp)
+        if (onSwap != null) PixelButton("Swap machine", onSwap, Modifier.weight(1f), sidePadding = 4.dp)
     }
     Spacer(Modifier.fillMaxWidth().height(4.dp).background(Pal.ink))
 }
@@ -84,18 +87,32 @@ private fun ExerciseHeader(name: String, group: MuscleGroup) = Row(
     }
 }
 
-/** The machine's settings and the last results, below each other if they do not fit side by side. */
+/**
+ * The machine's settings and the last results, below each other if they do not fit side by side. Without
+ * [onSettings] the settings are only shown, if there are any.
+ */
 @Composable
-private fun InfoRow(block: ExerciseBlock, onSettings: () -> Unit) = FlowRow(
+private fun InfoRow(block: ExerciseBlock, onSettings: (() -> Unit)?) = FlowRow(
     Modifier.artColumn().padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalArrangement = Arrangement.spacedBy(8.dp),
     itemVerticalAlignment = Alignment.CenterVertically,
 ) {
+    if (onSettings != null || block.settingsNote.isNotBlank()) SettingsChip(block.settingsNote, onSettings)
+    block.lastBest?.let { PixelText("Best of last 3: ${lastBestText(it)}", PixelType.s) }
+}
+
+@Composable
+private fun SettingsChip(note: String, onClick: (() -> Unit)?) {
+    val button = if (onClick == null) {
+        Modifier
+    } else {
+        Modifier.clickable(null, null, onClickLabel = "Edit machine settings", role = Role.Button, onClick = onClick)
+    }
     Row(
         Modifier
             .padding(end = 10.dp) // the least distance to the text beside it
-            .clickable(null, null, onClickLabel = "Edit machine settings", role = Role.Button, onClick = onSettings)
+            .then(button)
             .height(24.dp)
             .drawBehind {
                 notchedOutline(Pal.ink, 2)
@@ -106,7 +123,6 @@ private fun InfoRow(block: ExerciseBlock, onSettings: () -> Unit) = FlowRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PixelSprite(PixelIcons.icon(Icon.pin, flat = true), scale = 1)
-        PixelText(block.settingsNote.ifBlank { "Machine settings" }, PixelType.s, maxLines = 1)
+        PixelText(note.ifBlank { "Machine settings" }, PixelType.s, maxLines = 1)
     }
-    block.lastBest?.let { PixelText("Best of last 3: ${lastBestText(it)}", PixelType.s) }
 }
