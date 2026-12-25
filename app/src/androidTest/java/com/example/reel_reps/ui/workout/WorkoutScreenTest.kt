@@ -332,17 +332,17 @@ class WorkoutScreenTest {
         waitForDone("4")
     }
 
-    /** Ticks the first set and lets less time pass than between the taps of a double tap, but enough to draw it done. */
-    private fun tickAndSeeItDone() {
-        openWorkout()
+    /** Ticks a set and lets less time pass than between the taps of a double tap, but enough to draw it done. */
+    private fun tickAndSeeItDone(set: String = "1") {
+        if (scenario == null) openWorkout()
         compose.mainClock.autoAdvance = false
         val tappedAt = compose.mainClock.currentTime
-        tickOf("1").performClick()
+        tickOf(set).performClick()
         var looks = 0
         waitUntil {
             // The database does not follow the test's clock, so that one moves more slowly than the real one.
             if (++looks % 5 == 0) compose.mainClock.advanceTimeByFrame()
-            count(isOn() and hasContentDescription("Set 1 done")) > 0
+            count(isOn() and hasContentDescription("Set $set done")) > 0
         }
         val passed = compose.mainClock.currentTime - tappedAt
         assertTrue("drawn only after $passed ms", passed < 300)
@@ -378,6 +378,23 @@ class WorkoutScreenTest {
         assertTrue("still done", first.doneAtMs != null)
         assertEquals(first.id, rest?.setId)
         assertEquals(rest, shownContainer().restTimer.state.value)
+    }
+
+    /** The rest scrolls the list, which can bring an earlier set under the finger. */
+    @Test
+    fun aDoubleTapThatLandsOnAnEarlierSetLeavesItLogged() {
+        tickAndSeeItDone("1")
+        letTimePass()
+        compose.mainClock.advanceTimeBy(400)
+        tickAndSeeItDone("2")
+        tickOf("1").performClick()
+        letTimePass()
+        assertEquals(listOf(true, true, false), storedSets().map { it.doneAtMs != null })
+
+        compose.mainClock.advanceTimeBy(400)
+        tickOf("1").performClick()
+        waitUntil { count(isOn()) == 1 }
+        assertEquals(listOf(false, true, false), storedSets().map { it.doneAtMs != null })
     }
 
     @Test

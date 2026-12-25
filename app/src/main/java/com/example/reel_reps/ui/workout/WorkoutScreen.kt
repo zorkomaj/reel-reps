@@ -176,7 +176,7 @@ private fun WorkoutList(
                     justTicked -= set.id
                 }
             }
-        } else if (set.id !in justTicked) {
+        } else if (justTicked.isEmpty()) {
             vm.untick(set.id)
         }
     }
